@@ -31,4 +31,4 @@ The enclosure is designed in Onshape: [Terrarium Smart Light enclosure (Onshape)
 The PCB model used in the assembly is [hardware/Terrarium Smart Light.step](hardware/Terrarium%20Smart%20Light.step), exported from KiCad with `kicad-cli pcb export step --subst-models --no-optimize-step`. It mounts with the four M3 holes on the board edge.
 
 ## Status
-PCB v0.6 has been sent for manufacture (JLCPCB); bring-up and firmware testing follow once boards arrive. The enclosure is designed in Onshape. See [docs/plan.md](docs/plan.md) for the architecture, power budget, BOM and open decisions.
+PCB 1.0 (git tag `1.0`) has been sent for manufacture (JLCPCB); bring-up and firmware testing follow once boards arrive. The enclosure is designed in Onshape. See [docs/plan.md](docs/plan.md) for the architecture, power budget, BOM and open decisions.

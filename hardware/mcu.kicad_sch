@@ -7,7 +7,7 @@
 	(title_block
 		(title "Terrarium Smart Light - MCU")
 		(date "2026-11-16")
-		(rev "0.1")
+		(rev "1.0")
 		(comment 1 "ESP32 (XIAO) terrarium grow light - full-spectrum white + addressable RGB")
 		(comment 2 "See docs/plan.md for design rationale")
 	)
