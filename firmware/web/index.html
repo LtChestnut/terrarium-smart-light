@@ -1,0 +1,881 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terrarium Light</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 13C3 6 8 3 14 2c-1 6-4 11-11 11z' fill='%234E6B43'/%3E%3C/svg%3E">
+<style>
+:root{--paper:#F2EDE2;--panel:#F8F5EE;--line:#D9D0BD;--ink:#2E3A2C;--fern:#4E6B43;--sage:#8B9A6B;--clay:#B07D48;--muted:#6A705E;--night:#E5DECF;
+--serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
+--sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 var(--sans)}
+h1,h2,h3{font-family:var(--serif);font-weight:normal;margin:0;line-height:1.2}
+h1{font-size:1.75rem}
+h2{font-size:1.3rem;margin-bottom:.15rem}
+h3{font-size:1.05rem;margin:1.1rem 0 .4rem}
+p{margin:.35rem 0}
+.num,td,dd,input,.val{font-variant-numeric:tabular-nums}
+.wrap{max-width:1120px;margin:0 auto;padding:0 16px 40px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.25rem 1rem;padding:22px 0 14px;border-bottom:1px solid var(--line);margin-bottom:18px}
+header .meta{color:var(--muted);display:flex;gap:1rem;align-items:baseline}
+#clock{font-family:var(--serif);font-size:1.25rem;color:var(--ink)}
+.dot{display:inline-block;width:.5rem;height:.5rem;border-radius:50%;background:var(--sage);margin-right:.35rem;vertical-align:.05rem}
+.off .dot{background:var(--clay)}
+.grid{display:grid;grid-template-columns:1fr;gap:16px}
+@media(min-width:900px){.grid{grid-template-columns:1fr 1fr}.span{grid-column:1/-1}}
+section{background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:16px 18px;min-width:0}
+.sub{color:var(--muted);font-size:.875rem}
+.seg{display:flex;border:1px solid var(--fern);border-radius:5px;overflow:hidden;margin:.75rem 0 .6rem}
+.seg button{flex:1;border:0;border-right:1px solid var(--fern);background:transparent;color:var(--fern);padding:.55rem 0;font:inherit;font-size:1rem;cursor:pointer}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--fern);color:var(--panel)}
+.seg button:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--clay);outline-offset:1px}
+#explain{font-family:var(--serif);font-size:1.05rem;min-height:1.6em}
+.ctl{margin-top:1rem}
+.ctl label{display:flex;justify-content:space-between;align-items:baseline;gap:1rem}
+.ctl .val{color:var(--muted)}
+input[type=range]{width:100%;accent-color:var(--fern);margin:.35rem 0 .1rem}
+.note{font-size:.85rem;color:var(--muted)}
+.warn{color:var(--clay)}
+fieldset{border:0;margin:0;padding:0;min-width:0}
+fieldset:disabled{opacity:.45}
+.tbar{display:block;margin-top:.35rem;max-width:22rem}
+.tbar svg{display:block;width:100%;height:auto}
+.sw{display:inline-block;width:1rem;height:1rem;border:1px solid var(--line);border-radius:3px;vertical-align:-.15rem;margin-left:.4rem}
+.hd{display:flex;justify-content:space-between;align-items:baseline;gap:1rem}
+button.b,.b{font:inherit;font-size:.9rem;border:1px solid var(--fern);background:var(--panel);color:var(--fern);border-radius:4px;padding:.35rem .8rem;cursor:pointer}
+button.p,button.b[aria-pressed=true]{background:var(--fern);color:var(--panel)}
+button:disabled{opacity:.45;cursor:default}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:.2rem 1rem;margin:0}
+dt{color:var(--muted)}
+dd{margin:0;overflow-wrap:anywhere}
+.cols{display:grid;grid-template-columns:1fr;gap:0 1.5rem}
+@media(min-width:560px){.cols{grid-template-columns:1fr 1fr}}
+svg{display:block;width:100%;height:auto;margin:.6rem 0 .2rem}
+svg text{font:11px var(--sans);fill:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.8rem;color:var(--muted)}
+.legend i{display:inline-block;width:.8rem;height:.6rem;margin-right:.3rem;vertical-align:0;border:1px solid var(--line)}
+.pts{margin-top:.5rem}
+.pt{display:grid;grid-template-columns:9rem 7rem 5.5rem 6.5rem 1fr 2rem;gap:.5rem;align-items:center;padding:.4rem 0;border-top:1px solid var(--line)}
+.pt.h{color:var(--muted);font-size:.8rem;border-top:0;padding-bottom:.1rem}
+.pt.cur{background:#EFEADC}
+.pt .at{color:var(--muted);font-size:.85rem}
+.pt .rg{grid-column:1/-1;display:none;grid-template-columns:9rem repeat(3,5.5rem) 7rem;gap:.5rem;align-items:center;padding-left:.75rem;border-left:2px solid var(--line)}
+.ringcols .pt .rg{display:grid}
+.unit{display:flex;align-items:center;gap:.3rem;color:var(--muted);font-size:.85rem}
+.unit input{width:100%}
+progress{width:100%;height:.6rem;accent-color:var(--fern);margin:.5rem 0 0}
+input[type=file]{font:inherit;font-size:.85rem;max-width:100%}
+input[type=text],input[type=number],input[type=time],input[type=password],select{font:inherit;font-size:.9rem;color:var(--ink);background:#FFFDF8;border:1px solid var(--line);border-radius:4px;padding:.3rem .4rem;min-width:0;width:100%}
+.x{border:0;background:none;color:var(--muted);font-size:1.2rem;cursor:pointer;padding:0;line-height:1}
+.x:hover{color:var(--clay)}
+@media(max-width:620px){.pt{grid-template-columns:1fr 1fr;row-gap:.35rem}.pt.h{display:none}.pt .x{justify-self:end}.pt .rg{grid-template-columns:1fr 1fr}}
+.bar{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin-top:.8rem}
+.bar select{width:auto;max-width:100%}
+.grow{flex:1}
+.msg{font-size:.85rem}
+form .f{margin:.55rem 0}
+form .f>label{display:block;font-size:.85rem;color:var(--muted);margin-bottom:.15rem}
+.radio{display:flex;gap:.5rem;align-items:baseline;margin:.3rem 0}
+.radio input{margin:0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+.nets{list-style:none;margin:.4rem 0;padding:0;max-height:12rem;overflow-y:auto;border:1px solid var(--line);border-radius:4px;background:#FFFDF8}
+.nets li{display:flex;justify-content:space-between;gap:1rem;padding:.3rem .55rem;cursor:pointer;border-top:1px solid var(--line)}
+.nets li:first-child{border-top:0}
+.nets li:hover,.nets li[aria-selected=true]{background:#EFEADC}
+.nets .sub{white-space:nowrap}
+footer{color:var(--muted);font-size:.8rem;margin-top:24px;border-top:1px solid var(--line);padding-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div><h1 id="name">Terrarium</h1><div class="sub">Terrarium grow light</div></div>
+  <div class="meta"><span id="clock">--:--</span><span id="net" class="off"><span class="dot"></span><span id="netTxt">connecting</span></span></div>
+</header>
+
+<div class="grid">
+<section aria-labelledby="hMode">
+  <h2 id="hMode">Light</h2>
+  <div class="seg" role="group" aria-label="Mode">
+    <button type="button" data-mode="off" aria-pressed="false">Off</button>
+    <button type="button" data-mode="manual" aria-pressed="false">Manual</button>
+    <button type="button" data-mode="auto" aria-pressed="false">Auto</button>
+  </div>
+  <p id="explain">&nbsp;</p>
+
+  <div class="ctl">
+    <label for="bri"><span>White</span><span class="val" id="briV">&ndash;</span></label>
+    <input type="range" id="bri" min="0" max="100" step="1" value="0" aria-describedby="whiteNote">
+    <p class="note" id="whiteNote">&nbsp;</p>
+  </div>
+  <div class="ctl">
+    <label for="ct"><span>Colour temperature</span><span class="val" id="ctV">&ndash;</span></label>
+    <input type="range" id="ct" min="2500" max="6500" step="50" value="3000" aria-describedby="ctNote">
+    <p class="note" id="ctNote">The white is a fixed 3000 K; other temperatures are an amber or blue tint on the ring.</p>
+    <button type="button" class="b" id="ctDef">Default colour temperature</button>
+  </div>
+
+  <h3>Ring</h3>
+  <fieldset id="ringSet">
+  <div class="ctl">
+    <label for="rbri"><span>Brightness</span><span class="val" id="rbriV">&ndash;</span></label>
+    <input type="range" id="rbri" min="0" max="100" step="1" value="0" aria-describedby="ringNote">
+  </div>
+  <div class="ctl">
+    <label for="hue"><span>Colour <span class="sw" id="sw"></span></span><span class="val" id="hueV">&ndash;</span></label>
+    <input type="range" id="hue" min="0" max="360" step="1" value="75" aria-label="Hue">
+    <input type="range" id="sat" min="0" max="100" step="1" value="80" aria-label="Saturation">
+  </div>
+  <div class="two ctl">
+    <div><label for="fx" class="sub">Effect</label><select id="fx"></select></div>
+    <div><label for="spd" class="sub">Speed <span class="val" id="spdV"></span></label><input type="range" id="spd" min="1" max="5" step="1" value="2"></div>
+  </div>
+  </fieldset>
+  <p class="note" id="ringNote">&nbsp;</p>
+</section>
+
+<section aria-labelledby="hStatus">
+  <h2 id="hStatus">Status</h2>
+  <div class="cols">
+    <div>
+      <h3>Output</h3>
+      <dl>
+        <dt>Board</dt><dd id="sTemp">&ndash;</dd>
+        <dt>Derating</dt><dd id="sDerate">&ndash;</dd>
+        <dt>Limits</dt><dd id="sLimits">&ndash;<span class="tbar" id="tBar"></span></dd>
+        <dt>Power</dt><dd id="sSrc">&ndash;</dd>
+        <dt>Budget</dt><dd id="sBudget">&ndash;</dd>
+        <dt>LED current</dt><dd id="sLed">&ndash;</dd>
+      </dl>
+      <h3>Time and place</h3>
+      <dl>
+        <dt>Time zone</dt><dd id="sTz">&ndash;</dd>
+        <dt>Sunrise</dt><dd id="sRise">&ndash;</dd>
+        <dt>Sunset</dt><dd id="sSet">&ndash;</dd>
+        <dt>Location</dt><dd id="sLoc">&ndash;</dd>
+      </dl>
+    </div>
+    <div>
+      <h3>Network</h3>
+      <dl>
+        <dt>Wi-Fi</dt><dd id="sWifi">&ndash;</dd>
+        <dt>Address</dt><dd id="sIp">&ndash;</dd>
+        <dt>MAC</dt><dd id="sMac">&ndash;</dd>
+        <dt>MQTT</dt><dd id="sMqtt">&ndash;</dd>
+      </dl>
+      <h3>System</h3>
+      <dl>
+        <dt>Firmware</dt><dd id="sFw">&ndash;</dd>
+        <dt>Uptime</dt><dd id="sUp">&ndash;</dd>
+        <dt>Free memory</dt><dd id="sHeap">&ndash;</dd>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section class="span" aria-labelledby="hSched">
+  <h2 id="hSched">Schedule</h2>
+  <p class="sub">Used in Auto. Brightness moves in a straight line between points and wraps around midnight. Points can follow the clock or sunrise and sunset.</p>
+  <svg id="plot" viewBox="0 0 720 240" role="img" aria-label="Brightness over the day"></svg>
+  <div class="legend"><span><i style="background:var(--night)"></i>night</span><span><i style="background:var(--clay);height:2px;border:0"></i>sunrise / sunset</span><span><i style="background:var(--ink);height:2px;border:0"></i>now</span><span><i style="background:var(--fern);height:2px;border:0"></i>white</span><span><i style="background:var(--sage);height:2px;border:0"></i>ring</span></div>
+  <div class="pts" id="pts"></div>
+  <div class="bar">
+    <button type="button" class="b" id="add">Add point</button>
+    <label class="radio sub"><input type="checkbox" id="ringCols">Ring columns</label>
+    <span class="grow"></span>
+    <select id="preset" aria-label="Preset"></select>
+    <button type="button" class="b" id="loadPreset">Use preset</button>
+  </div>
+  <div class="bar">
+    <button type="button" class="b p" id="save" disabled>Save schedule</button>
+    <button type="button" class="b" id="revert" disabled>Revert</button>
+    <span class="msg" id="schedMsg"></span>
+  </div>
+  <p class="note">Any non-zero white level lights the LEDs at their minimum drive at least, so the step from 0 to 1&nbsp;% is visible. Points with ring control drive the ring in Auto; without any, the ring is left to you.</p>
+</section>
+
+<section aria-labelledby="hSet">
+  <h2 id="hSet">Settings</h2>
+  <form id="fSet" autocomplete="off">
+    <div class="f"><label for="nm">Name</label><input type="text" id="nm" maxlength="47"></div>
+    <h3>Location</h3>
+    <p class="note">Sunrise and sunset come from the location. Automatic uses your internet address (ip-api.com).</p>
+    <div class="radio"><input type="radio" name="loc" id="locA" value="auto"><label for="locA">From IP address <span class="sub" id="det"></span></label></div>
+    <div class="radio"><input type="radio" name="loc" id="locM" value="manual"><label for="locM">Manual coordinates</label></div>
+    <div class="two">
+      <div class="f"><label for="lat">Latitude</label><input type="number" id="lat" step="0.0001" min="-90" max="90"></div>
+      <div class="f"><label for="lon">Longitude</label><input type="number" id="lon" step="0.0001" min="-180" max="180"></div>
+    </div>
+    <div class="f"><label for="tz">Time zone</label><input type="text" id="tz" placeholder="automatic" spellcheck="false">
+      <p class="note">Leave empty to use the zone of your IP address, or enter a name such as Pacific/Auckland (or a POSIX TZ string).</p></div>
+    <div class="bar"><button type="submit" class="b p">Save settings</button><button type="button" class="b" id="geo">Detect location again</button><span class="msg" id="setMsg"></span></div>
+  </form>
+</section>
+
+<section aria-labelledby="hWifi">
+  <h2 id="hWifi">Wi-Fi</h2>
+  <p id="wNow" class="sub">&nbsp;</p>
+  <form id="fWifi" autocomplete="off">
+    <div class="bar" style="margin-top:.3rem"><button type="button" class="b" id="scan">Find networks</button><span class="msg" id="scanMsg"></span></div>
+    <ul class="nets" id="nets" role="listbox" aria-label="Nearby networks" hidden></ul>
+    <div class="two">
+      <div class="f"><label for="wSsid">Network name (SSID)</label><input type="text" id="wSsid" maxlength="32" spellcheck="false"></div>
+      <div class="f"><label for="wPass">Password</label><input type="password" id="wPass" maxlength="63" autocomplete="new-password"></div>
+    </div>
+    <p class="note">The light tries the new network for about 30 seconds. If it can't join, it goes back to the current one, so it can't get lost. This page loses contact during the test.</p>
+    <div class="bar"><button type="submit" class="b p" id="wGo">Connect</button><span class="msg" id="wMsg"></span></div>
+  </form>
+</section>
+
+<section aria-labelledby="hFw">
+  <h2 id="hFw">Firmware</h2>
+  <dl>
+    <dt>Running</dt><dd id="fRun">&ndash;</dd>
+    <dt>Built</dt><dd id="fBuilt">&ndash;</dd>
+    <dt>Other slot</dt><dd id="fOther">&ndash;</dd>
+  </dl>
+  <p class="warn" id="fRb" hidden></p>
+  <form id="fOta" autocomplete="off">
+    <div class="f"><label for="fFile">Firmware file (.bin)</label><input type="file" id="fFile" accept=".bin,application/octet-stream"></div>
+    <div class="f"><label for="fPw">Update password</label><input type="password" id="fPw" autocomplete="current-password"></div>
+    <p class="note" id="fInfo"></p>
+    <progress id="fProg" max="100" value="0" hidden></progress>
+    <div class="bar"><button type="submit" class="b p" id="fGo">Check &amp; upload</button><span class="msg" id="fMsg"></span></div>
+    <p class="note">Settings and the light's state are kept. During the upload (about 20 s) the knob and this page can't reach the light. After the restart the new firmware has 30 s to prove itself (Wi-Fi and this page up); if it can't, the light goes back to the previous version.</p>
+  </form>
+</section>
+
+<section aria-labelledby="hMqtt">
+  <h2 id="hMqtt">Home Assistant (MQTT)</h2>
+  <p class="note">The light announces itself through MQTT discovery: a white light, a ring light with effects, a mode selector and sensors. Leave disabled if you don't use a broker.</p>
+  <form id="fMqtt" autocomplete="off">
+    <div class="radio"><input type="checkbox" id="mEn"><label for="mEn">Enabled</label></div>
+    <div class="two">
+      <div class="f"><label for="mHost">Broker host</label><input type="text" id="mHost" spellcheck="false"></div>
+      <div class="f"><label for="mPort">Port</label><input type="number" id="mPort" min="1" max="65535"></div>
+      <div class="f"><label for="mUser">Username</label><input type="text" id="mUser" spellcheck="false"></div>
+      <div class="f"><label for="mPass">Password</label><input type="password" id="mPass" autocomplete="new-password"></div>
+      <div class="f"><label for="mPre">Discovery prefix</label><input type="text" id="mPre" spellcheck="false"></div>
+      <div class="f"><label for="mBase">Base topic</label><input type="text" id="mBase" spellcheck="false"></div>
+    </div>
+    <div class="bar"><button type="submit" class="b p">Save MQTT</button><span class="msg" id="mqMsg"></span></div>
+  </form>
+</section>
+</div>
+<footer>No sign-in: anyone on this network can change these settings. JSON API under <span class="num">/api/</span>.</footer>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, "0");
+const wrap = m => ((Math.round(m) % 1440) + 1440) % 1440;
+const fmt = m => { m = wrap(m); return pad(Math.floor(m / 60)) + ":" + pad(m % 60); };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const EFFECTS = ["solid", "breathe", "cycle", "candle", "firefly"];
+const FXNAME = {solid: "Solid", breathe: "Breathe", cycle: "Colour cycle", candle: "Candle", firefly: "Fireflies"};
+const SPEEDS = ["slowest", "slow", "medium", "faster", "fast"];
+
+let S = null;            // last /api/status
+let saved = [];          // schedule as saved on the light
+let edit = [];           // working copy
+let dirty = false;
+let maxPts = 12;
+let setLoaded = false;
+let lastWrite = 0;       // when the last light/ring write completed: older status is stale
+let wifiWait = null;     // a Wi-Fi test in progress: {ssid, since, oldIp}
+
+async function api(method, path, body, ms) {
+  const opt = {method};
+  if (body !== undefined) { opt.headers = {"Content-Type": "application/json"}; opt.body = JSON.stringify(body); }
+  let timer = null;
+  if (ms && typeof AbortController !== "undefined") { const ac = new AbortController(); opt.signal = ac.signal; timer = setTimeout(() => ac.abort(), ms); }
+  try {
+    const r = await fetch(path, opt);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || (r.status + " " + r.statusText));
+    return j;
+  } finally { clearTimeout(timer); }
+}
+
+function say(id, text, bad) {
+  const el = $(id);
+  el.textContent = text;
+  el.className = (id === "whiteNote" || id === "ringNote" ? "note" : "msg") + (bad ? " warn" : "");
+  if (!bad && text && el.className === "msg") setTimeout(() => { if (el.textContent === text) el.textContent = ""; }, 4000);
+}
+
+/* ---------- schedule maths (same as src/schedule.cpp) ---------- */
+function sun() {
+  const c = S ? S.clock : {sunrise: -1, sunset: -1, noon: 720};
+  return {rise: c.sunrise >= 0 ? c.sunrise : wrap(c.noon - 360), set: c.sunset >= 0 ? c.sunset : wrap(c.noon + 360)};
+}
+function resolve(pts, ring) {
+  const s = sun(), out = [];
+  pts.forEach((p, i) => {
+    if (ring && !p.ring) return;
+    out.push({m: wrap((p.anchor === "sunrise" ? s.rise : p.anchor === "sunset" ? s.set : 0) + p.minutes),
+      b: ring ? p.ring.bri : p.brightness, k: p.ct, i});
+  });
+  return out.sort((a, b) => a.m - b.m || a.i - b.i);
+}
+function evalAt(r, m) {
+  const n = r.length;
+  if (!n) return {b: 0, k: 3000, prev: -1, next: -1};
+  let prev = n - 1;
+  for (let i = 0; i < n; i++) { if (r[i].m <= m) prev = i; else break; }
+  const next = (prev + 1) % n;
+  let span = r[next].m - r[prev].m; if (span <= 0) span += 1440;
+  let t = m - r[prev].m; if (t < 0) t += 1440;
+  const f = n === 1 ? 0 : t / span;
+  return {b: r[prev].b + (r[next].b - r[prev].b) * f, k: r[prev].k + (r[next].k - r[prev].k) * f, prev, next};
+}
+
+/* ---------- plot ---------- */
+const C = {night: "#E5DECF", line: "#D9D0BD", clay: "#B07D48", ink: "#2E3A2C", fern: "#4E6B43", sage: "#8B9A6B", panel: "#F8F5EE"};
+const W = 720, H = 240, L = 38, R = 12, T = 26, B = 26;
+const px = m => (L + (W - L - R) * m / 1440).toFixed(1);
+const py = b => (T + (H - T - B) * (1 - b / 100)).toFixed(1);
+function pathFor(r) {
+  let d = "";
+  for (let m = 0; m <= 1440; m += 5) d += (m ? "L" : "M") + px(m) + " " + py(evalAt(r, m === 1440 ? 1439.99 : m).b);
+  return d;
+}
+function plot() {
+  const r = resolve(edit), rr = resolve(edit, true);
+  const c = S ? S.clock : null;
+  let g = "";
+  const band = (a, b) => { if (b > a) g += `<rect x="${px(a)}" y="${T}" width="${(px(b) - px(a)).toFixed(1)}" height="${H - T - B}" fill="${C.night}"/>`; };
+  if (c && c.polar === "night") band(0, 1440);
+  else if (c && c.sunrise >= 0 && c.sunset >= 0) {
+    if (c.sunrise < c.sunset) { band(0, c.sunrise); band(c.sunset, 1440); } else band(c.sunset, c.sunrise);
+  }
+  for (const v of [0, 25, 50, 75, 100]) {
+    g += `<line x1="${L}" x2="${W - R}" y1="${py(v)}" y2="${py(v)}" stroke="${C.line}" stroke-width="${v ? 0.6 : 1}"/>`;
+    g += `<text x="${L - 6}" y="${(+py(v) + 4).toFixed(1)}" text-anchor="end">${v}%</text>`;
+  }
+  for (let h = 0; h <= 24; h += 3) {
+    g += `<line x1="${px(h * 60)}" x2="${px(h * 60)}" y1="${T}" y2="${H - B}" stroke="${C.line}" stroke-width="0.6"/>`;
+    g += `<text x="${px(h * 60)}" y="${H - B + 16}" text-anchor="middle">${pad(h)}:00</text>`;
+  }
+  if (c && c.sunrise >= 0) {
+    for (const [m, label] of [[c.sunrise, "sunrise"], [c.sunset, "sunset"]]) {
+      const anchor = m < 90 ? "start" : m > 1350 ? "end" : "middle";
+      g += `<line x1="${px(m)}" x2="${px(m)}" y1="${T - 4}" y2="${H - B}" stroke="${C.clay}" stroke-width="1.2" stroke-dasharray="3 3"/>`;
+      g += `<text x="${px(m)}" y="${T - 9}" text-anchor="${anchor}" style="fill:${C.clay}">${label} ${fmt(m)}</text>`;
+    }
+  }
+  const line = pathFor(r);
+  g += `<path d="${line} L${px(1440)} ${py(0)} L${px(0)} ${py(0)} Z" fill="${C.sage}" fill-opacity="0.18" stroke="none"/>`;
+  g += `<path d="${line}" fill="none" stroke="${C.fern}" stroke-width="2" stroke-linejoin="round"/>`;
+  if (rr.length) g += `<path d="${pathFor(rr)}" fill="none" stroke="${C.sage}" stroke-width="1.6" stroke-dasharray="5 3"/>`;
+  if (S && S.schedule.active && S.clock.minute >= 0) {
+    const m = S.clock.minute;
+    g += `<line x1="${px(m)}" x2="${px(m)}" y1="${T}" y2="${H - B}" stroke="${C.ink}" stroke-width="1.4"/>`;
+    g += `<text x="${px(m)}" y="${H - B - 6}" text-anchor="${m > 1300 ? "end" : "start"}" dx="${m > 1300 ? -4 : 4}" style="fill:${C.ink}">now</text>`;
+  }
+  for (const p of r) {
+    const src = edit[p.i];
+    const what = src.anchor === "clock" ? fmt(src.minutes) : src.anchor + " " + (src.minutes < 0 ? "−" : "+") + Math.abs(src.minutes) + " min";
+    g += `<circle cx="${px(p.m)}" cy="${py(p.b)}" r="4.5" fill="${C.panel}" stroke="${C.fern}" stroke-width="2"><title>Point ${p.i + 1}: ${what}, ${p.b} %, ${p.k} K${src.ring ? ", ring " + src.ring.bri + " %" : ""}</title></circle>`;
+  }
+  $("plot").innerHTML = g;
+}
+
+/* ---------- schedule editor ---------- */
+function opt(v, label, sel) { return `<option value="${v}"${v === sel ? " selected" : ""}>${label}</option>`; }
+function rows() {
+  const r = resolve(edit);
+  const at = {};
+  r.forEach(p => { at[p.i] = p.m; });
+  let cur = -1;
+  if (S && S.schedule.active && !dirty) cur = S.schedule.seg_from;
+  let h = `<div class="pt h"><span>Anchor</span><span>Time or offset</span><span>White</span><span>Colour temp.</span><span>Today</span><span></span></div>`;
+  edit.forEach((p, i) => {
+    const t = p.anchor === "clock"
+      ? `<input type="time" step="60" data-i="${i}" data-k="time" value="${fmt(p.minutes)}" aria-label="Time">`
+      : `<span class="unit"><input type="number" min="-720" max="720" step="5" data-i="${i}" data-k="minutes" value="${p.minutes}" aria-label="Offset in minutes">min</span>`;
+    const rg = p.ring || {bri: 0, hue: 75, sat: 80, effect: "solid"};
+    h += `<div class="pt${i === cur ? " cur" : ""}">
+      <select data-i="${i}" data-k="anchor" aria-label="Anchor">${opt("clock", "Clock time", p.anchor)}${opt("sunrise", "Sunrise &plusmn;", p.anchor)}${opt("sunset", "Sunset &plusmn;", p.anchor)}</select>${t}
+      <span class="unit"><input type="number" min="0" max="100" step="1" data-i="${i}" data-k="brightness" value="${p.brightness}" aria-label="White brightness">%</span>
+      <span class="unit"><input type="number" min="2500" max="6500" step="100" data-i="${i}" data-k="ct" value="${p.ct}" aria-label="Colour temperature">K</span>
+      <span class="at">${p.anchor === "clock" ? "" : "at " + fmt(at[i])}</span>
+      <button type="button" class="x" data-del="${i}" aria-label="Remove point ${i + 1}">&times;</button>
+      <div class="rg">
+        <select data-i="${i}" data-k="ringOn" aria-label="Ring control">${opt("no", "Ring: leave", p.ring ? "yes" : "no")}${opt("yes", "Ring: set", p.ring ? "yes" : "no")}</select>
+        <span class="unit"><input type="number" min="0" max="100" data-i="${i}" data-k="rbri" value="${rg.bri}" aria-label="Ring brightness"${p.ring ? "" : " disabled"}>%</span>
+        <span class="unit"><input type="number" min="0" max="360" data-i="${i}" data-k="rhue" value="${rg.hue}" aria-label="Ring hue"${p.ring ? "" : " disabled"}>°</span>
+        <span class="unit"><input type="number" min="0" max="100" data-i="${i}" data-k="rsat" value="${rg.sat}" aria-label="Ring saturation"${p.ring ? "" : " disabled"}>sat</span>
+        <select data-i="${i}" data-k="rfx" aria-label="Ring effect"${p.ring ? "" : " disabled"}>${EFFECTS.map(e => opt(e, FXNAME[e], rg.effect)).join("")}</select>
+      </div></div>`;
+  });
+  if (!edit.length) h += `<p class="note">No points: the white stays off in Auto.</p>`;
+  $("pts").innerHTML = h;
+  $("add").disabled = edit.length >= maxPts;
+}
+function markDirty(d) {
+  dirty = d;
+  $("save").disabled = !d;
+  $("revert").disabled = !d;
+  if (d) say("schedMsg", "Unsaved changes", true); else if ($("schedMsg").textContent === "Unsaved changes") say("schedMsg", "");
+}
+function clamp(v, a, b) { v = Math.round(+v); return isNaN(v) ? a : Math.min(b, Math.max(a, v)); }
+
+$("pts").addEventListener("change", e => {
+  const el = e.target, i = +el.dataset.i, k = el.dataset.k;
+  if (!k) return;
+  const p = edit[i];
+  if (k === "anchor") {
+    const was = resolve(edit).find(q => q.i === i).m;
+    p.anchor = el.value;
+    p.minutes = el.value === "clock" ? was : 0;
+  } else if (k === "time") {
+    const [hh, mm] = (el.value || "00:00").split(":");
+    p.minutes = clamp(+hh * 60 + +mm, 0, 1439);
+  } else if (k === "minutes") p.minutes = clamp(el.value, -720, 720);
+  else if (k === "brightness") p.brightness = clamp(el.value, 0, 100);
+  else if (k === "ct") p.ct = clamp(el.value, 2500, 6500);
+  else if (k === "ringOn") { if (el.value === "yes") p.ring = {bri: 30, hue: 75, sat: 80, effect: "solid"}; else delete p.ring; }
+  else if (p.ring && k === "rbri") p.ring.bri = clamp(el.value, 0, 100);
+  else if (p.ring && k === "rhue") p.ring.hue = clamp(el.value, 0, 360);
+  else if (p.ring && k === "rsat") p.ring.sat = clamp(el.value, 0, 100);
+  else if (p.ring && k === "rfx") p.ring.effect = el.value;
+  markDirty(true); rows(); plot();
+});
+$("pts").addEventListener("input", () => { if (!dirty) markDirty(true); });
+$("pts").addEventListener("click", e => {
+  const d = e.target.dataset.del;
+  if (d === undefined) return;
+  edit.splice(+d, 1);
+  markDirty(true); rows(); plot();
+});
+$("ringCols").onchange = () => { $("pts").classList.toggle("ringcols", $("ringCols").checked); };
+$("add").onclick = () => {
+  const r = resolve(edit), last = r.length ? r[r.length - 1].m : 720;
+  edit.push({anchor: "clock", minutes: wrap(last + 60), brightness: 50, ct: 3000});
+  markDirty(true); rows(); plot();
+};
+$("revert").onclick = () => { edit = JSON.parse(JSON.stringify(saved)); markDirty(false); rows(); plot(); };
+$("save").onclick = async () => {
+  try { useSchedule(await api("PUT", "/api/schedule", {points: edit})); say("schedMsg", "Saved."); }
+  catch (e) { say("schedMsg", e.message, true); }
+};
+$("loadPreset").onclick = async () => {
+  if (dirty && !confirm("Discard your unsaved changes?")) return;
+  try { useSchedule(await api("POST", "/api/schedule/preset", {name: $("preset").value})); say("schedMsg", "Preset saved."); }
+  catch (e) { say("schedMsg", e.message, true); }
+};
+function useSchedule(j) {
+  saved = j.points; maxPts = j.max_points || 12;
+  edit = JSON.parse(JSON.stringify(saved));
+  $("preset").innerHTML = j.presets.map(p => `<option value="${esc(p.id)}"${p.id === j.preset ? " selected" : ""}>${esc(p.title)}</option>`).join("");
+  if (saved.some(p => p.ring)) { $("ringCols").checked = true; $("pts").classList.add("ringcols"); }
+  markDirty(false); rows(); plot();
+}
+
+/* ---------- light and ring controls ----------
+   Each control shows what that channel is doing now (in Auto: the scheduled output). While you
+   touch a control, and for 2 s after, status polls leave it alone; a poll that started before
+   the last write finished is ignored. Writes are throttled to one in flight, the latest wins. */
+const busy = {};                         // control group -> time until which polls leave it alone
+const touch = g => { busy[g] = Date.now() + 2000; };
+const held = g => Date.now() < (busy[g] || 0);
+const queue = {light: null, ring: null}, inflight = {light: false, ring: false};
+
+function send(kind, patch) {
+  queue[kind] = Object.assign(queue[kind] || {}, patch);
+  touch(kind);
+  if (!inflight[kind]) pump(kind);
+}
+async function pump(kind) {
+  const p = queue[kind];
+  if (!p) return;
+  queue[kind] = null; inflight[kind] = true;
+  const before = S ? S.mode : "";
+  try {
+    const j = await api("POST", kind === "light" ? "/api/light" : "/api/ring", p, 5000);
+    if (S) { S.mode = j.mode; S.light = j.light; }
+    lastWrite = Date.now(); touch(kind);
+    if (before === "auto" && j.mode === "manual") say(kind === "light" ? "whiteNote" : "ringNote", "Switched to Manual at the scheduled level. Choose Auto to follow the schedule again.", true);
+    if (before === "off" && j.mode === "manual") say(kind === "light" ? "whiteNote" : "ringNote", "Switched to Manual.", true);
+    renderMode();
+  } catch (e) { say(kind === "light" ? "whiteNote" : "ringNote", e.message, true); }
+  inflight[kind] = false;
+  if (queue[kind]) pump(kind);
+}
+
+function hsl(h, s) { return `hsl(${h},${s}%,${55 + (100 - s) * 0.4}%)`; }
+function hueText(h, s) { return h + "°, " + s + " %"; }
+
+$("bri").addEventListener("input", () => {
+  const v = +$("bri").value;
+  $("briV").textContent = v ? v + " %" : "off";
+  send("light", {brightness: v});
+});
+$("ct").addEventListener("input", () => {
+  const v = +$("ct").value;
+  $("ctV").textContent = v + " K";
+  send("light", {ct: v});
+});
+$("ctDef").onclick = () => send("light", {ct: S ? S.light.native_ct || 3000 : 3000});
+$("rbri").addEventListener("input", () => {
+  const v = +$("rbri").value;
+  $("rbriV").textContent = v ? v + " %" : "off";
+  send("ring", {bri: v});
+});
+for (const id of ["hue", "sat"]) {
+  $(id).addEventListener("input", () => {
+    const h = +$("hue").value, s = +$("sat").value;
+    $("hueV").textContent = hueText(h, s); $("sw").style.background = hsl(h, s);
+    send("ring", {hue: h, sat: s});
+  });
+}
+$("spd").addEventListener("input", () => { $("spdV").textContent = SPEEDS[+$("spd").value - 1]; send("ring", {speed: +$("spd").value}); });
+$("fx").innerHTML = EFFECTS.map(e => opt(e, FXNAME[e], "solid")).join("");
+$("fx").addEventListener("change", () => send("ring", {effect: $("fx").value}));
+document.querySelectorAll(".seg button").forEach(b => {
+  b.onclick = async () => {
+    try {
+      const j = await api("POST", "/api/mode", {mode: b.dataset.mode});
+      if (S) { S.mode = j.mode; S.light = j.light; }
+      busy.light = busy.ring = 0; lastWrite = Date.now();
+      say("whiteNote", ""); say("ringNote", "");
+      if (S) renderMode();
+      poll();
+    } catch (e) { $("explain").textContent = e.message; }
+  };
+});
+
+/* ---------- rendering ---------- */
+function explain() {
+  const sc = S.schedule, l = S.light, rg = l.ring;
+  const ring = rg.on ? "; ring " + rg.bri + " % " + FXNAME[rg.effect].toLowerCase() : "";
+  if (S.mode === "off") return "Off. Everything is dark and the schedule is paused.";
+  if (S.mode === "manual") return "Manual: white " + (l.on ? l.brightness + " %" : "off") + ring + ".";
+  if (!sc.active) return "Auto: waiting for the clock to be set over the network.";
+  const now = Math.round(sc.brightness), nb = sc.next_bri, at = sc.next_min >= 0 ? fmt(sc.next_min) : "";
+  let s = "Following schedule: " + (now > 0 ? now + " %" : "off");
+  if (at) {
+    if (nb > now) s += ", rising to " + nb + " % at " + at;
+    else if (nb < now) s += ", " + (nb ? "falling to " + nb + " %" : "fading out") + " by " + at;
+    else s += now ? ", steady until " + at : " until " + at;
+  }
+  if (S.clock.free_running) s += ". No network time yet, so the clock is an estimate";
+  return s + ring + ".";
+}
+function renderMode() {
+  document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === S.mode)));
+  $("explain").textContent = explain();
+  const l = S.light, rg = l.ring, schedRing = S.scheduled.ring.active;
+  if (!held("light")) {
+    $("bri").value = l.on ? l.brightness : 0;
+    $("briV").textContent = l.on ? l.brightness + " %" : "off";
+  }
+  if (!held("light")) {
+    $("ct").value = l.ct; $("ctV").textContent = l.ct + " K" + (l.tint ? "" : " (default)");
+  }
+  const native = l.native_ct || 3000;
+  $("ctDef").disabled = !l.tint;
+  $("ringSet").disabled = !!l.tint;
+  if (!held("ring")) {
+    $("rbri").value = rg.on ? rg.bri : 0;
+    $("rbriV").textContent = rg.on ? rg.bri + " %" : "off";
+    $("hue").value = rg.hue; $("sat").value = rg.sat;
+    $("hueV").textContent = hueText(rg.hue, rg.sat); $("sw").style.background = hsl(rg.hue, rg.sat);
+    $("fx").value = rg.effect; $("spd").value = rg.speed; $("spdV").textContent = SPEEDS[rg.speed - 1];
+  }
+  if (!held("light") && !$("whiteNote").classList.contains("warn")) {
+    say("whiteNote", S.mode === "auto" ? "Moving this takes over from the schedule at its current level and switches to Manual." :
+      S.mode === "off" ? "Moving this turns the white on (Manual)." : "0 turns the white off; the ring stays as it is. Off (above) turns everything off.");
+  }
+  if (l.tint) {
+    say("ringNote", "The ring is showing the white's colour temperature (" + l.ct + " K). Press Default colour temperature (" + native + " K) to control the ring.");
+  } else if (!held("ring") && !$("ringNote").classList.contains("warn")) {
+    say("ringNote", S.mode === "auto" ? (schedRing ? "The schedule drives the ring; changing it switches to Manual." : "The ring is yours; the schedule keeps running.") :
+      "Ring at 100 % is capped at " + S.limits.ring_max_bri + " % drive to keep the board cool.");
+  }
+  if (S.mode === "auto" && !held("light") && !held("ring")) {   // a takeover note has done its job
+    for (const id of ["whiteNote", "ringNote"]) if ($(id).classList.contains("warn") && $(id).textContent.indexOf("Switched") === 0) $(id).className = "note";
+  }
+}
+function dur(s) {
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return (d ? d + " d " : "") + (d || h ? h + " h " : "") + m + " min";
+}
+function render(fresh) {
+  const c = S.clock, p = S.power, t = S.thermal, n = S.network, lo = S.location, mq = S.mqtt;
+  $("name").textContent = S.name; document.title = S.name + " · light";
+  $("clock").textContent = c.time_valid ? c.local.slice(11, 16) : (c.free_running ? fmt(c.minute) + "?" : "--:--");
+  if (fresh) renderMode();
+  $("sTemp").textContent = t.ntc_fault ? "sensor fault (running at half power)" : t.board_c.toFixed(1) + " °C" + (t.overtemp ? ", over-temperature: LEDs off" : "");
+  $("sTemp").className = t.ntc_fault || t.overtemp ? "warn" : "";
+  $("sDerate").textContent = t.factor >= 1 ? "none" : "output × " + t.factor.toFixed(2);
+  $("sDerate").className = t.factor < 1 ? "warn" : "";
+  renderLimits(t);
+  $("sSrc").textContent = p.source + " (CC " + p.cc_mv + " mV)";
+  $("sBudget").textContent = p.budget_ma + " mA for LEDs";
+  $("sLed").textContent = "≈ " + p.led_ma + " mA" + (p.limited ? ", limited" : "");
+  $("sLed").className = p.limited ? "warn" : "";
+  $("sTz").textContent = c.tz + (c.tz_source === "manual" ? " (set by you)" : c.tz_source === "default" ? " (not detected yet)" : "");
+  const sunTxt = m => m >= 0 ? fmt(m) : (c.polar === "day" ? "none (polar day)" : c.polar === "night" ? "none (polar night)" : "unknown");
+  $("sRise").textContent = sunTxt(c.sunrise); $("sSet").textContent = sunTxt(c.sunset);
+  $("sLoc").textContent = lo.have ? (lo.source === "manual" ? "manual, " : (lo.city ? lo.city + ", " + lo.country + ", " : "")) + lo.lat.toFixed(3) + ", " + lo.lon.toFixed(3) + (lo.source === "cache" ? " (cached)" : "")
+    : (lo.fetching ? "looking up…" : "unknown" + (lo.error ? " (" + lo.error + ")" : ""));
+  $("sWifi").textContent = n.ssid + ", " + n.rssi + " dBm";
+  $("sIp").textContent = n.ip + " (" + n.hostname + ")";
+  $("sMac").textContent = n.mac;
+  $("sMqtt").textContent = mq.enabled ? mq.state + (mq.connected ? " · " + mq.base_topic : "") : "disabled";
+  $("sFw").textContent = S.fw + " on " + S.chip;
+  $("sUp").textContent = dur(S.uptime_s);
+  $("sHeap").textContent = Math.round(S.heap_free / 1024) + " KB (lowest " + Math.round(S.heap_min / 1024) + " KB)";
+  if (!wifiWait) $("wNow").textContent = "Connected to " + n.ssid + " (" + n.rssi + " dBm, " + n.source + " settings) as " + n.ip + ".";
+  if (!dirty && !$("pts").contains(document.activeElement)) rows();
+  plot();
+}
+function online(ok) {
+  $("net").className = ok ? "" : "off";
+  $("netTxt").textContent = ok ? "online" : "not reachable";
+}
+
+let pollTimer = null, uploading = false;
+async function poll() {
+  clearTimeout(pollTimer);
+  if (uploading) return;
+  const started = Date.now();
+  try {
+    const st = await api("GET", "/api/status", undefined, 4000);
+    online(true);
+    const fresh = started >= lastWrite;   // taken after our last write landed
+    if (fresh || !S) S = st; else { st.mode = S.mode; st.light = S.light; S = st; }
+    render(true);
+    if (!setLoaded) loadSettings();
+    if (wifiWait) wifiCheck();
+  } catch (e) {
+    online(false);
+    if (wifiWait) wifiLost();
+  }
+  pollTimer = setTimeout(poll, 2000);
+}
+
+/* ---------- Wi-Fi ---------- */
+let scanTimer = null;
+async function scan(refresh) {
+  clearTimeout(scanTimer);
+  try {
+    const j = await api("GET", "/api/wifi/scan" + (refresh ? "?refresh=1" : ""), undefined, 5000);
+    if (j.scanning) { say("scanMsg", "Scanning…"); scanTimer = setTimeout(() => scan(false), 1500); return; }
+    say("scanMsg", j.networks.length ? "" : "No networks found.");
+    const ul = $("nets");
+    ul.hidden = !j.networks.length;
+    ul.innerHTML = j.networks.map(nw => `<li role="option" data-ssid="${esc(nw.ssid)}"><span>${esc(nw.ssid)}</span><span class="sub">${nw.rssi} dBm${nw.secure ? "" : ", open"}</span></li>`).join("");
+  } catch (e) { say("scanMsg", e.message, true); }
+}
+$("scan").onclick = () => scan(true);
+$("nets").addEventListener("click", e => {
+  const li = e.target.closest("li");
+  if (!li) return;
+  $("nets").querySelectorAll("li").forEach(x => x.setAttribute("aria-selected", String(x === li)));
+  $("wSsid").value = li.dataset.ssid; $("wPass").focus();
+});
+$("fWifi").onsubmit = async e => {
+  e.preventDefault();
+  const ssid = $("wSsid").value.trim(), password = $("wPass").value;
+  if (!ssid) return say("wMsg", "Choose or type a network name.", true);
+  try {
+    const j = await api("POST", "/api/wifi", {ssid, password}, 5000);
+    $("wPass").value = "";
+    wifiWait = {ssid, since: Date.now(), limit: (j.timeout_s || 25) * 1000, ip: S ? S.network.ip : location.hostname};
+    $("wGo").disabled = true;
+    say("wMsg", "Testing \"" + ssid + "\". The light will be away for up to " + Math.round(wifiWait.limit / 1000 + 5) + " s…", true);
+  } catch (err) { say("wMsg", err.message, true); }
+};
+async function wifiCheck() {
+  try {
+    const w = await api("GET", "/api/wifi", undefined, 4000);
+    const t = w.test;
+    if (t.state === "pending" || t.state === "testing") return;
+    if (Date.now() - wifiWait.since < 3000) return;   // reply from before the switch
+    $("wGo").disabled = false;
+    if (t.state === "ok") say("wMsg", "Done: " + t.message + ".");
+    else if (t.state === "failed") say("wMsg", "Not changed: " + t.message + ".", true);
+    wifiWait = null;
+  } catch (e) { /* still away */ }
+}
+function wifiLost() {
+  const away = Date.now() - wifiWait.since;
+  if (away > wifiWait.limit + 30000) {
+    $("wGo").disabled = false;
+    say("wMsg", "The light hasn't come back at " + wifiWait.ip + ". If it joined \"" + wifiWait.ssid + "\" it has a new address: look for \"terrarium-light\" in your router's device list, or connect this device to that network and try http://terrarium-light/.", true);
+  } else say("wMsg", "Testing \"" + wifiWait.ssid + "\"… reconnecting in about " + Math.max(1, Math.round((wifiWait.limit + 5000 - away) / 1000)) + " s.", true);
+}
+
+/* ---------- firmware ---------- */
+let OTA = null, otaFile = null;
+async function loadOta() {
+  try { OTA = await api("GET", "/api/ota", undefined, 5000); renderOta(); } catch (e) { /* retried on the next settings load */ }
+}
+function renderOta() {
+  const o = OTA, r = o.running, n = o.next || {};
+  const verifying = o.verify_s !== null && o.verify_s !== undefined;
+  $("fRun").textContent = o.fw + " in " + r.label + " (" + (verifying ? "verifying, " + o.verify_s + " s left" : r.state) + ")";
+  $("fBuilt").textContent = o.built + ", " + o.git;
+  $("fOther").textContent = n.label ? n.label + ": " + (n.fw || "nothing recorded") + " (" + n.state + ")" : "none";
+  $("fRb").hidden = !o.rolled_back;
+  if (o.rolled_back) $("fRb").textContent = "The update " + o.rolled_back.fw + " in " + o.rolled_back.from + " didn't come up, so the light went back to this version.";
+  for (const id of ["fFile", "fPw", "fGo"]) $(id).disabled = !o.enabled || uploading;
+  if (!o.enabled) say("fMsg", "Updates are off: set OTA_PASSWORD in secrets.h and flash over USB once.", true);
+}
+function findTag(u8) {   // "TSL-FW|" -> the text after it
+  const k = [84, 83, 76, 45, 70, 87, 124];
+  outer: for (let i = 0; i + 7 < u8.length; i++) {
+    if (u8[i] !== 84) continue;
+    for (let j = 1; j < 7; j++) if (u8[i + j] !== k[j]) continue outer;
+    let t = "";
+    for (let j = i + 7; j < u8.length && u8[j] && t.length < 63; j++) t += String.fromCharCode(u8[j]);
+    return t;
+  }
+  return "";
+}
+$("fFile").onchange = async () => {
+  otaFile = null; $("fInfo").textContent = ""; say("fMsg", "");
+  const f = $("fFile").files[0];
+  if (!f) return;
+  const u8 = new Uint8Array(await f.arrayBuffer());
+  if (u8[0] !== 0xE9 || (u8[12] | (u8[13] << 8)) !== 0x0D) return say("fMsg", "That isn't an ESP32-C6 firmware image.", true);
+  if (OTA && OTA.next && f.size > OTA.next.size) return say("fMsg", "That image is too big for the app slot.", true);
+  const tag = findTag(u8);
+  if (!tag) return say("fMsg", "That isn't Terrarium Light firmware (no firmware tag).", true);
+  const t = tag.split("|");
+  otaFile = f;
+  $("fInfo").textContent = "Will install " + t[0] + ", built " + t[1] + " (" + t[2] + "), " + Math.round(f.size / 1024) + " KB.";
+};
+$("fOta").onsubmit = async e => {
+  e.preventDefault();
+  if (!otaFile) return say("fMsg", "Choose a firmware file first.", true);
+  const pw = $("fPw").value;
+  if (!pw) return say("fMsg", "Enter the update password.", true);
+  try {
+    const r = await fetch("/api/ota?check=1", {method: "POST", headers: {"X-OTA-Password": pw}});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return say("fMsg", j.error || ("Password check failed (" + r.status + ")"), true);
+  } catch (err) { return say("fMsg", "Can't reach the light.", true); }
+  upload(pw);
+};
+function upload(pw) {
+  uploading = true; clearTimeout(pollTimer);
+  for (const id of ["fFile", "fPw", "fGo"]) $(id).disabled = true;
+  $("fProg").hidden = false; $("fProg").value = 0;
+  const oldLabel = OTA ? OTA.running.label : "";
+  const x = new XMLHttpRequest();
+  x.open("POST", "/api/ota");
+  x.setRequestHeader("X-OTA-Password", pw);
+  x.setRequestHeader("Content-Type", "application/octet-stream");
+  x.timeout = 180000;
+  x.upload.onprogress = ev => {
+    if (!ev.lengthComputable) return;
+    $("fProg").value = Math.round(ev.loaded * 100 / ev.total);
+    say("fMsg", "Uploading… " + $("fProg").value + " %");
+  };
+  const failed = msg => {
+    uploading = false; $("fProg").hidden = true;
+    if (OTA) renderOta();
+    say("fMsg", msg, true);
+    poll();
+  };
+  x.onerror = x.ontimeout = () => failed("Upload failed (connection lost). The running firmware is unchanged.");
+  x.onload = () => {
+    let j = {};
+    try { j = JSON.parse(x.responseText); } catch (err) { /* not JSON */ }
+    if (x.status !== 200) return failed(j.error || ("Upload failed (" + x.status + "). The running firmware is unchanged."));
+    $("fPw").value = ""; $("fProg").value = 100;
+    say("fMsg", "Installed " + j.fw + " in " + j.slot + ". Restarting…", true);
+    waitReboot(oldLabel, Date.now());
+  };
+  x.send(otaFile);
+}
+async function waitReboot(oldLabel, t0) {
+  const done = (msg, bad) => { uploading = false; $("fProg").hidden = true; if (OTA) renderOta(); say("fMsg", msg, bad); poll(); };
+  if (Date.now() - t0 > 90000) return done("The light hasn't come back after 90 s. If it still doesn't answer, power-cycle it: it goes back to the previous firmware.", true);
+  try {
+    const o = await api("GET", "/api/ota", undefined, 3000);
+    OTA = o;
+    if (o.running.label !== oldLabel) {
+      const verifying = o.verify_s !== null && o.verify_s !== undefined;
+      if (!verifying) return done("Running " + o.fw + " (" + o.running.label + "), verified.");
+      say("fMsg", "Running " + o.fw + " (" + o.running.label + "), verifying… " + o.verify_s + " s", true);
+    } else if (o.rolled_back && Date.now() - t0 > 15000) {
+      return done("The new firmware didn't come up; the light went back to " + o.fw + ".", true);
+    }
+  } catch (e) { say("fMsg", "Restarting…", true); }
+  setTimeout(() => waitReboot(oldLabel, t0), 2000);
+}
+
+/* ---------- settings ---------- */
+async function loadSettings() {
+  try {
+    const j = await api("GET", "/api/settings");
+    setLoaded = true;
+    loadOta();
+    $("nm").value = j.name;
+    const lo = j.location, d = lo.detected;
+    $(lo.mode === "manual" ? "locM" : "locA").checked = true;
+    $("lat").value = lo.lat; $("lon").value = lo.lon; $("tz").value = lo.tz;
+    $("tz").placeholder = "automatic" + (d.timezone ? " (" + d.timezone + ")" : "");
+    $("det").textContent = d.city ? "(" + d.city + ", " + d.country + ")" : "";
+    if (lo.mode !== "manual" && S && S.location.have) { $("lat").value = S.location.lat; $("lon").value = S.location.lon; }
+    const m = j.mqtt;
+    $("mEn").checked = m.enabled; $("mHost").value = m.host; $("mPort").value = m.port; $("mUser").value = m.user;
+    $("mPass").value = ""; $("mPass").placeholder = m.password_set ? "unchanged" : "";
+    $("mPre").value = m.prefix; $("mBase").value = m.base_topic;
+  } catch (e) { say("setMsg", e.message, true); }
+}
+$("fSet").onsubmit = async e => {
+  e.preventDefault();
+  const manual = $("locM").checked;
+  const loc = {mode: manual ? "manual" : "auto", tz: $("tz").value.trim()};
+  if (manual) { loc.lat = parseFloat($("lat").value); loc.lon = parseFloat($("lon").value); if (isNaN(loc.lat) || isNaN(loc.lon)) return say("setMsg", "Enter a latitude and longitude.", true); }
+  try { await api("PUT", "/api/settings", {name: $("nm").value.trim(), location: loc}); say("setMsg", "Saved."); setLoaded = false; poll(); }
+  catch (err) { say("setMsg", err.message, true); }
+};
+$("geo").onclick = async () => {
+  try { await api("POST", "/api/geolocate"); say("setMsg", "Looking up the location…"); setTimeout(() => { setLoaded = false; }, 4000); }
+  catch (err) { say("setMsg", err.message, true); }
+};
+$("fMqtt").onsubmit = async e => {
+  e.preventDefault();
+  const m = {enabled: $("mEn").checked, host: $("mHost").value.trim(), port: parseInt($("mPort").value, 10) || 1883,
+    user: $("mUser").value.trim(), prefix: $("mPre").value.trim(), base_topic: $("mBase").value.trim()};
+  if ($("mPass").value) m.password = $("mPass").value;
+  try { await api("PUT", "/api/settings", {mqtt: m}); say("mqMsg", "Saved. Connecting…"); setLoaded = false; }
+  catch (err) { say("mqMsg", err.message, true); }
+};
+
+api("GET", "/api/schedule").then(useSchedule).catch(e => say("schedMsg", e.message, true));
+poll();
+
+// Board temperature against the firmware's thermal limits: a 20-90 °C scale with the
+// derating band, the shutdown point and the parts' rating marked.
+function renderLimits(t) {
+  if (t.shutdown_c == null) return;
+  const f = v => Math.round(v) + " °C";
+  $("sLimits").firstChild.textContent = "dims from " + f(t.derate_start_c) + " (to ×" + t.derate_min.toFixed(2) + " at " +
+    f(t.derate_end_c) + "), off at " + f(t.shutdown_c) + " until " + f(t.release_c) + ". Parts rated " + f(t.parts_max_c) + ".";
+  const lo = 20, hi = 90, W = 320, x = v => (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo) * W;
+  const tick = (v, lbl) => `<line x1="${x(v)}" y1="4" x2="${x(v)}" y2="20" stroke="var(--ink)" stroke-width="1"/>` +
+    `<text x="${x(v)}" y="32" font-size="9" text-anchor="middle" fill="var(--muted)">${lbl}</text>`;
+  let svg = `<svg viewBox="0 -2 ${W} 36" role="img" aria-label="Board temperature ${t.ntc_fault ? "unknown" : f(t.board_c)} against limits">` +
+    `<rect x="0" y="8" width="${W}" height="8" fill="var(--night)"/>` +
+    `<rect x="${x(t.derate_start_c)}" y="8" width="${x(t.shutdown_c) - x(t.derate_start_c)}" height="8" fill="var(--clay)" opacity=".35"/>` +
+    `<rect x="${x(t.shutdown_c)}" y="8" width="${W - x(t.shutdown_c)}" height="8" fill="var(--clay)" opacity=".75"/>` +
+    tick(t.derate_start_c, f(t.derate_start_c)) + tick(t.shutdown_c, f(t.shutdown_c)) + tick(t.parts_max_c, f(t.parts_max_c));
+  if (!t.ntc_fault) svg += `<path d="M${x(t.board_c) - 5} 0 L${x(t.board_c) + 5} 0 L${x(t.board_c)} 7 Z" fill="var(--fern)"/>`;
+  $("tBar").innerHTML = svg + `</svg>`;
+}
+</script>
+</body>
+</html>

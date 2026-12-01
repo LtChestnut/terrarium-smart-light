@@ -16,3 +16,8 @@
 // #define LIGHT_GATEWAY "192.168.1.1"
 // #define LIGHT_SUBNET "255.255.255.0"
 // #define LIGHT_DNS "192.168.1.1"
+
+// Password for firmware updates over the network (portal upload and ArduinoOTA / espota).
+// OTA is disabled while this is the placeholder. espota uploads can take it from the
+// TERRARIUM_OTA_PASSWORD environment variable instead (scripts/ota_upload.py).
+#define OTA_PASSWORD "change-me"

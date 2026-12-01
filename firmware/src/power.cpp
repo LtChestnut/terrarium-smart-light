@@ -65,6 +65,9 @@ const char *sourceName(Source s) {
 
 void begin() {
   analogReadResolution(12);
+  // Arduino 3.1.3 only accepts the attenuation once a read has set the pin up as an ADC channel
+  // (11 dB is also the default).
+  for (uint8_t pin : {PIN_CC1, PIN_CC2, PIN_NTC}) analogReadMilliVolts(pin);
   analogSetPinAttenuation(PIN_CC1, ADC_11db);
   analogSetPinAttenuation(PIN_CC2, ADC_11db);
   analogSetPinAttenuation(PIN_NTC, ADC_11db);

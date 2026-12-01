@@ -8,8 +8,10 @@
 #include <string.h>
 
 #include "config.h"
+#include "geo.h"
 #include "light.h"
 #include "power.h"
+#include "schedule.h"
 
 namespace tapo_device {
 namespace {
@@ -59,7 +61,7 @@ String macDashes() {
 int signalLevel(int rssi) { return rssi > -50 ? 3 : rssi > -70 ? 2 : 1; }
 
 void deviceInfo(JsonObject r) {
-  const light::State st = light::get();
+  const light::State st = light::get();  // in Auto: the scheduled output
   const power::Status ps = power::status();
   const int rssi = WiFi.RSSI();
 
@@ -84,11 +86,13 @@ void deviceInfo(JsonObject r) {
   r["nickname"] = b64(st.nickname);
   r["has_set_location_info"] = false;
 
-  r["device_on"] = st.on;
+  // brightness is the white. A colour temperature away from native owns the ring (the tint), so
+  // it's reported; otherwise a lit ring is reported as colour mode (color_temp 0) with its hue/sat.
+  r["device_on"] = st.on || st.ring.on;  // lit at all (the ring alone counts)
   r["brightness"] = st.brightness;
-  r["hue"] = st.hue;
-  r["saturation"] = st.saturation;
-  r["color_temp"] = st.colorTemp;
+  r["hue"] = st.ring.hue;
+  r["saturation"] = st.ring.sat;
+  r["color_temp"] = st.colorTemp == WHITE_NATIVE_K && st.ring.on ? 0 : st.colorTemp;
   JsonArray range = r["color_temp_range"].to<JsonArray>();
   range.add(CT_MIN_K);
   range.add(CT_MAX_K);
@@ -109,56 +113,140 @@ void deviceInfo(JsonObject r) {
   x["led_ma"] = ps.lastEstimateMa;
   x["limited"] = ps.limited;
   x["native_k"] = WHITE_NATIVE_K;
+  // device_on is true while either channel is lit; these say what each one is doing.
+  x["white_on"] = st.on;
+  x["ct"] = st.colorTemp;
+  x["tint"] = st.colorTemp != WHITE_NATIVE_K;  // the CCT tint owns the ring (ring settings kept)
+
+  // Modes and schedule (interface contract with the tapo_light_display knob).
+  x["mode"] = light::modeName(light::mode());
+  const schedule::Status ss = schedule::status();
+  JsonObject sc = x["sched"].to<JsonObject>();
+  sc["time_ok"] = ss.timeValid;
+  sc["now"] = ss.now;
+  sc["sunrise"] = ss.sunrise;
+  sc["sunset"] = ss.sunset;
+  sc["auto_bri"] = ss.active ? static_cast<int>(ss.brightness + 0.5f) : 0;
+  sc["auto_ct"] = ss.ct;
+  sc["next_min"] = ss.nextMin;
+  sc["next_bri"] = ss.nextBri;
+  JsonArray curve = sc["curve"].to<JsonArray>();
+  for (uint8_t v : ss.curve) curve.add(v);
+  x["ip_city"] = static_cast<const char *>(geo::info().city);
+
+  JsonObject ring = x["ring"].to<JsonObject>();
+  ring["on"] = st.ring.on;
+  ring["bri"] = st.ring.bri;
+  ring["hue"] = st.ring.hue;
+  ring["sat"] = st.ring.sat;
+  ring["effect"] = light::effectName(st.ring.effect);
+  ring["speed"] = st.ring.speed;
+  JsonArray fx = x["effects"].to<JsonArray>();
+  for (uint8_t i = 0; i < uint8_t(light::Effect::Count); ++i) fx.add(light::effectName(light::Effect(i)));
 }
 
+// {on, bri, hue, sat, effect, speed}, any subset. The ring's brightness is its on/off state
+// (0 = off); `on` maps to 0 / the last level. Colour, effect and speed don't switch it.
+int setTerrariumRing(JsonObjectConst p) {
+  light::Patch patch;
+  light::Ring &r = patch.v.ring;
+  if (!p["on"].isNull()) {
+    if (!p["on"].is<bool>()) return kParamsError;
+    patch.mask |= light::Patch::RingOn;
+    r.on = p["on"];
+  }
+  if (!p["bri"].isNull()) {
+    const int v = p["bri"] | -1;
+    if (!p["bri"].is<int>() || v < 0 || v > 100) return kParamsError;
+    patch.mask |= light::Patch::RingBri;
+    r.bri = v;
+  }
+  if (!p["hue"].isNull()) {
+    const int v = p["hue"] | -1;
+    if (!p["hue"].is<int>() || v < 0 || v > 360) return kParamsError;
+    patch.mask |= light::Patch::RingHue;
+    r.hue = v;
+  }
+  if (!p["sat"].isNull()) {
+    const int v = p["sat"] | -1;
+    if (!p["sat"].is<int>() || v < 0 || v > 100) return kParamsError;
+    patch.mask |= light::Patch::RingSat;
+    r.sat = v;
+  }
+  if (!p["effect"].isNull()) {
+    if (!light::parseEffect(p["effect"] | "", r.effect)) return kParamsError;
+    patch.mask |= light::Patch::RingEffect;
+  }
+  if (!p["speed"].isNull()) {
+    const int v = p["speed"] | -1;
+    if (!p["speed"].is<int>() || v < 1 || v > 5) return kParamsError;
+    patch.mask |= light::Patch::RingSpeed;
+    r.speed = v;
+  }
+  if (!patch.mask) return kParamsError;
+  light::apply(patch);
+  return kOk;
+}
+
+int setTerrariumMode(JsonObjectConst p) {
+  light::Mode m;
+  if (!light::parseMode(p["mode"] | "", m)) return kParamsError;
+  light::setMode(m);
+  return kOk;
+}
+
+// Standard Tapo fields: device_on:true/brightness/color_temp (> 0) are the white, device_on:false
+// is Off (everything); get_device_info's device_on is true while either channel is lit. hue/saturation
+// (with color_temp 0 or absent) are the ring's colour and turn the ring on. A color_temp > 0
+// leaves colour mode, as on a real bulb: the ring goes off so the white's tint shows.
 int setDeviceInfo(JsonObjectConst p) {
   light::Patch patch;
-  bool colourOrLevel = false;
-  if (p["device_on"].is<bool>()) {
+  // device_on:false is "off for real" (the whole light: Off mode); device_on:true is the white.
+  const bool allOff = p["device_on"].is<bool>() && !p["device_on"].as<bool>();
+  if (p["device_on"].is<bool>() && !allOff) {
     patch.mask |= light::Patch::On;
-    patch.v.on = p["device_on"];
+    patch.v.on = true;
   }
   if (p["brightness"].is<int>()) {
     const int v = p["brightness"];
     if (v < 1 || v > 100) return kParamsError;
     patch.mask |= light::Patch::Brightness;
     patch.v.brightness = v;
-    colourOrLevel = true;
   }
   if (p["hue"].is<int>()) {
     const int v = p["hue"];
     if (v < 0 || v > 360) return kParamsError;
-    patch.mask |= light::Patch::Hue;
-    patch.v.hue = v;
-    colourOrLevel = true;
+    patch.mask |= light::Patch::RingHue;
+    patch.v.ring.hue = v;
   }
   if (p["saturation"].is<int>()) {
     const int v = p["saturation"];
     if (v < 0 || v > 100) return kParamsError;
-    patch.mask |= light::Patch::Saturation;
-    patch.v.saturation = v;
-    colourOrLevel = true;
+    patch.mask |= light::Patch::RingSat;
+    patch.v.ring.sat = v;
   }
+  if (patch.mask & (light::Patch::RingHue | light::Patch::RingSat)) {
+    patch.mask |= light::Patch::RingOn;  // a Tapo colour shows it: the ring comes on at its last level
+    patch.v.ring.on = true;
+  }
+  bool known = patch.mask != 0;
   if (p["color_temp"].is<int>()) {
     const int v = p["color_temp"];
     if (v < 0 || v > 10000) return kParamsError;
-    patch.mask |= light::Patch::ColorTemp;
-    patch.v.colorTemp = v;
-    // color_temp 0 alongside hue/sat is how clients select colour mode; on its own it
-    // isn't a colour change.
-    if (v) colourOrLevel = true;
+    known = true;
+    if (v > 0 && !(patch.mask & (light::Patch::RingHue | light::Patch::RingSat))) {
+      patch.mask |= light::Patch::ColorTemp;  // away from native it takes over the ring (the tint)
+      patch.v.colorTemp = v;
+    }
+    // color_temp 0 just selects colour mode, which hue/saturation already do.
   }
   if (p["nickname"].is<const char *>()) {
     if (!unb64(p["nickname"], patch.v.nickname, sizeof(patch.v.nickname))) return kParamsError;
     patch.mask |= light::Patch::Nickname;
   }
-  // Changing level or colour switches the light on unless the request says otherwise.
-  if (colourOrLevel && !(patch.mask & light::Patch::On)) {
-    patch.mask |= light::Patch::On;
-    patch.v.on = true;
-  }
-  if (!patch.mask) return kParamsError;
-  light::apply(patch);
+  if (!known && !patch.mask && !allOff) return kParamsError;
+  if (patch.mask) light::apply(patch);
+  if (allOff) light::setMode(light::Mode::Off);
   return kOk;
 }
 
@@ -194,6 +282,8 @@ int dispatch(const char *method, JsonObjectConst params, JsonObject result) {
     return kOk;
   }
   if (!strcmp(method, "set_device_info")) return setDeviceInfo(params);
+  if (!strcmp(method, "set_terrarium_mode")) return setTerrariumMode(params);
+  if (!strcmp(method, "set_terrarium_ring")) return setTerrariumRing(params);
   if (!strcmp(method, "component_nego")) {
     componentNego(result);
     return kOk;

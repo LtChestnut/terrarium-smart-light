@@ -1,9 +1,9 @@
 # Terrarium Smart Light: Design Plan
 
-Status: **v0.6, LGS63032EP driver** (2026-11-17). The KiCad schematic and placed PCB in [hardware/](../hardware/) implement this plan:
+Status: **1.0, sent to JLCPCB for manufacture** (2026-11-21, git tag `1.0`). The KiCad schematic and routed PCB in [hardware/](../hardware/) implement this plan; the enclosure is designed in Onshape (see the [README](../README.md#mechanical-design)).
 - ERC: 0 errors, 0 warnings.
 - Netlist checked pin by pin against the intended connections.
-- PCB DRC with schematic parity: no errors apart from unrouted nets and cosmetic silkscreen.
+- PCB DRC with schematic parity: 0 parity issues and 0 unconnected items; only cosmetic silkscreen warnings remain.
 
 The open decisions are in [section 10](#10-open-decisions).
 
@@ -11,12 +11,14 @@ Supporting material:
 - Background research and sources: [research/component-research.md](research/component-research.md)
 - Assembly cost analysis: [research/jlcpcb-assembly-analysis.md](research/jlcpcb-assembly-analysis.md)
 - Datasheets converted to markdown: [datasheets/](datasheets/)
+- Hardware bring-up log (test results, faults found): [bringup.md](bringup.md)
+- Daily light profile for NZ native mosses and ferns (PPFD/DLI targets, schedule JSON): [research/light-profile.md](research/light-profile.md)
 - BOMs: [hardware/bom/](../hardware/bom/)
   - `bom.csv`: master BOM
   - `jlcpcb_bom.csv`: parts for JLCPCB to place
   - `digikey_bom_5x.csv`: hand-soldered parts
 
-Changes in v0.6:
+Changes in 1.0 (developed as design iteration v0.6):
 - **White LED driver: Diodes AP3032 → Legend-Si LGS63032EP** (LCSC C5370937, ESOP-8 with exposed pad, Economic-eligible, ~$0.23). JLCPCB now places it, so only the XIAO and J1 are hand-soldered.
   - **Over-voltage protection** set by an R6/R7 divider: 100 kΩ / 3.3 kΩ trips at 1 V × (1 + 100/3.3) ≈ **31.3 V**. That is well above the ~23.4 V strings and below D2's 40 V and C2's 50 V ratings. It replaces the AP3032's fixed 27 V, which had only 2–3 V of margin.
   - **Switch current limit: 1.5 A minimum** (1.7 typ), up from the AP3032's 1.2 A. That leaves headroom up to ~180 mA total (90 mA per string, the LED maximum).
@@ -445,20 +447,25 @@ The board is a **56 mm circle** centred at (50, 50) mm. It was enlarged from the
 
 ## 7. Firmware plan (PlatformIO)
 
-Status (2026-11-17): first version written in [firmware/](../firmware/); it builds for C6 and S3 but hasn't run on hardware yet. See [firmware/README.md](../firmware/README.md).
+Status (2026-12-01): firmware 0.3.6 runs on the 1.0 board (bring-up in [bringup.md](bringup.md)). See [firmware/README.md](../firmware/README.md) for the details.
 
-- **Platform:** pioarduino 53.03.10 (Arduino-ESP32 3.1.0, the same as the knob). Environments: `xiao_esp32c6` (primary) and `xiao_esp32s3`.
+- **Platform:** pioarduino 53.03.13 (Arduino-ESP32 3.1.3), in its own `packages_dir` so the knob can stay on 53.03.10. 3.1.0 broke DNS on the C6 (OpenThread DNS64 hook, arduino-esp32 #10754). Environments: `xiao_esp32c6` (primary), `xiao_esp32c6_ota` (espota), `bringup` (hardware test image) and `xiao_esp32s3` (not yet built on the new platform). Partitions: `min_spiffs.csv` (two 1.875 MB OTA slots).
 - **Peripherals:**
-  - LEDC PWM on D8 at **20 kHz** (the LGS63032 accepts 100 Hz–100 kHz and converts it to a constant current), 11 bit. The lowest non-zero duty is **5 %** (2.5 µs), well above the LGS63032's 400 ns minimum EN pulse; shorter pulses would be ignored. Dithering for smooth low-end fades is still to do.
+  - LEDC PWM on D8 at **20 kHz** (the LGS63032 accepts 100 Hz–100 kHz and converts it to a constant current), **10 bit**. 11 bit fails on the C6: its LEDC clock is 40 MHz, giving only 2000 counts at 20 kHz, so `ledcAttach` failed and EN was never driven (found at bring-up, 2026-11-30). Below 1.5 % duty it switches to **2 kHz / 14 bit** so pulses can stay above the LGS63032's 400 ns minimum. Bring-up found a light floor at roughly 0.7 % duty that the PWM frequency doesn't move (the driver's output capacitor), so 1 % brightness maps to 0.5 % duty; going lower would need analog dimming through FB (a board change). 1 kHz whined audibly. Dithering for smooth low-end fades is still to do.
   - RMT-based WS2812B driver on D3.
   - Calibrated ADC for CC1, CC2 and the NTC.
   - C6 only: GPIO3 and GPIO14 are driven LOW by the Seeed variant's `initVariant()` before `setup()`.
 - **Control: emulates a Tapo L530 bulb over the local KLAP v2 protocol** (decision D11), so the tapo_light_display knob, python-kasa and Home Assistant control it directly by IP. It uses the same Tapo account credentials as the knob.
+- **Modes:** the light owns an **Off / Manual / Auto** mode, persisted in NVS. Off = dark, schedule ignored. Manual = the last manual command from any client wins. Auto = the schedule drives brightness and CCT. A manual change in Auto switches to Manual; Off from the portal/knob button or Tapo `device_on:false` → Off; only an explicit "Auto" enters Auto. The knob's "off" gestures send Auto (bedtime = back to the schedule). In Auto, Tapo clients see the scheduled output.
+- **Two channels:** the white and the RGB ring. The ring's brightness is its on/off state (0 = off); it has a colour and gentle effects (solid, breathe, cycle, candle, firefly) and is capped at 60 % (`RING_MAX_BRI`) for heat. A colour temperature away from 3000 K is shown as a tint on the ring and takes it over until "Default colour temperature"; a direct ring change takes it back. The web portal and the knob offer the same controls.
+- **Schedule:** up to 12 points anchored to the clock or to sunrise/sunset (signed offset), each with brightness 0–100 % and CCT 2500–6500 K, interpolated linearly in perceptual brightness and wrapping at midnight. Points can optionally drive the ring. Presets (from [research/light-profile.md](research/light-profile.md), all peaking at ≤ 60 % for the no-heatsink thermal limit, all 3000 K, evenings at 15 % from 21:00 and off at 22:30): mixed ferns and mosses (default); shade, 45 %; long day, from 07:00; seasonal (sunrise/sunset).
+- **Clock and location:** NTP (the DHCP gateway first, then pool.ntp.org, time.google.com); location and IANA time zone from IP geolocation (ip-api.com, cached in NVS, refreshed daily), mapped to POSIX TZ by a generated table (`include/tz_table.h`, from Python `tzdata`); manual override of coordinates and zone in the portal. Sunrise/sunset by the NOAA algorithm on the device; polar day/night handled (sun points then use solar noon ± 6 h).
+- **Control surfaces:** one `esp_http_server` on port 80 (7 sockets, LRU purge) serves KLAP for the knob/python-kasa, a self-contained web portal (beige/green, embedded gzipped, works offline; shows the thermal limits against the board temperature) and a JSON REST API (no authentication except firmware uploads: LAN device). Wi-Fi can be changed from the portal and falls back to the previous network if the new one fails. OTA updates from the portal or espota, password-protected, with automatic rollback if a new image doesn't come up. Home Assistant via MQTT discovery (PubSubClient): a light, a mode select, sensors and binary sensors. The knob gets the mode, the schedule curve, sun times, the ring and the tint state in `get_device_info.terrarium`, plus `set_terrarium_mode` and `set_terrarium_ring`. Details in [firmware/README.md](../firmware/README.md).
 - **Modules:**
-  - Done: `power` (CC budget + NTC derating, the single gate to the drivers), `white`, `rgb`, `light` (Tapo state → channels, fades), `net` (Wi-Fi), `tapo_server` / `tapo_device` (KLAP).
-  - To do: `schedule` (NTP, photoperiod), provisioning / web UI / OTA, `mqtt`.
+  - Done: `power` (CC budget + NTC derating, the single gate to the drivers), `white`, `rgb`, `light` (Tapo state → channels, modes, fades), `net` (Wi-Fi), `tapo_server` / `tapo_device` (KLAP), `geo` (NTP, time zone, IP location), `solar`, `schedule`, `web` (HTTP server, portal, API), `mqtt_ha`, `ota`, Wi-Fi settings with fallback in `net`.
+  - To check: espota (needs a Windows firewall rule), power cut mid-update, MQTT with a real broker, a Wi-Fi switch to a different network, the S3 build on the new platform.
 - **Settings:** stored in NVS. Secrets are never committed to git.
-- **Fail-safe:** without a network, keep running the last schedule, or fall back to 12 h on / 12 h off.
+- **Fail-safe:** the location and time zone are cached, so the schedule keeps running offline after a reboot once NTP has set the clock (the clock survives soft resets). With no clock at all 2 min after boot (power cut with no network), Auto runs the schedule on a free-running clock that assumes boot was at 08:00.
 
 ## 8. Milestones
 1. ~~Plan sign-off~~
@@ -467,13 +474,13 @@ Status (2026-11-17): first version written in [firmware/](../firmware/); it buil
 4. **PlatformIO project:** skeleton with pin map, PWM and pixel bring-up on a bare XIAO.
 5. **Order:** JLCPCB 4-layer + Economic PCBA (Fabrication-Toolkit output), plus the XIAO (U1) from Seeed/AliExpress or DigiKey.
 6. **Bring-up:** current-limited bench supply → whites → RGB → CC detection → thermal soak.
-7. **Firmware features:** schedule, then web UI, then OTA, then MQTT.
+7. **Firmware features:** ~~schedule~~, ~~web UI~~, ~~MQTT~~ (untested without a broker), ~~OTA~~, ~~Wi-Fi settings~~, ~~RGB ring channel~~ (2026-12-01).
 
 ## 9. Risks
 
 | Risk | Mitigation |
 |---|---|
-| Overheating | 4-layer + thermal vias, NTC derating. White LEDs at 69 % of max current |
+| Overheating | Measured at bring-up (bringup.md session 3): no heatsink is fine at the ≤ 60 % presets on a 35 °C day, not at 100 % white or full RGB. NTC derating from 55 °C, shutdown at 75 °C; ring capped at 60 % |
 | One string opening (OVP can't see it) | Current-limited first power-up; check both rings. Or cap the total at ≤ 90 mA (R5 → 22 Ω) for full single-string safety |
 | LCSC stock of the LGS63032EP (unconfirmed) | Check the quote. Fallback: LGS63030EP (C5280694, same pinout, PWM ≤ 1 kHz) |
 | Parallel-string current imbalance | Same-reel LEDs; worst case ~75 mA vs 90 mA max (section 4.2) |

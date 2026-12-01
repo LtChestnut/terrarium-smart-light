@@ -1,10 +1,11 @@
 #include "tapo_server.h"
 
 #include <Arduino.h>
-#include <WiFi.h>
 #include <esp_random.h>
+#include <lwip/sockets.h>
 #include <string.h>
 
+#include <string>
 #include <vector>
 
 #include "config.h"
@@ -15,10 +16,8 @@
 namespace tapo_server {
 namespace {
 
-constexpr uint16_t kPort = 80;
 constexpr int kMaxSessions = 4;
 constexpr size_t kMaxBody = 4096;
-constexpr uint32_t kIoTimeoutMs = 3000;
 constexpr uint32_t kPendingTimeoutMs = 30 * 1000;  // handshake1 -> handshake2
 
 struct Session {
@@ -35,14 +34,6 @@ struct Session {
 
 Session s_sessions[kMaxSessions];
 uint8_t s_auth[32];
-WiFiServer s_server(kPort);
-
-struct Request {
-  String method;
-  String path;
-  String cookie;  // TP_SESSIONID value
-  std::vector<uint8_t> body;
-};
 
 bool expired(const Session &s, uint32_t now) {
   if (!s.used) return true;
@@ -50,7 +41,7 @@ bool expired(const Session &s, uint32_t now) {
   return now - s.createdMs > TAPO_SESSION_TIMEOUT_S * 1000UL;
 }
 
-Session *find(const String &cookie) {
+Session *find(const std::string &cookie) {
   const uint32_t now = millis();
   for (Session &s : s_sessions) {
     if (s.used && !expired(s, now) && cookie == s.cookie) return &s;
@@ -77,167 +68,138 @@ Session &allocate() {
   return *victim;
 }
 
-bool readLine(WiFiClient &c, String &line, uint32_t deadline) {
-  line = "";
-  while (static_cast<int32_t>(millis() - deadline) < 0) {
-    while (c.available()) {
-      const char ch = static_cast<char>(c.read());
-      if (ch == '\n') {
-        if (line.endsWith("\r")) line.remove(line.length() - 1);
-        return true;
-      }
-      line += ch;
-      if (line.length() > 1024) return false;
-    }
-    if (!c.connected()) return false;
-    delay(1);
+// The client's address, for the log.
+void peer(httpd_req_t *req, char *out, size_t len) {
+  out[0] = '\0';
+  sockaddr_in6 addr = {};
+  socklen_t n = sizeof(addr);
+  if (getpeername(httpd_req_to_sockfd(req), reinterpret_cast<sockaddr *>(&addr), &n) != 0) return;
+  if (addr.sin6_family == AF_INET) {
+    inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in *>(&addr)->sin_addr, out, len);
+  } else {
+    // IPv4-mapped IPv6 (::ffff:a.b.c.d): the last 4 bytes.
+    inet_ntop(AF_INET, reinterpret_cast<const uint8_t *>(&addr.sin6_addr) + 12, out, len);
   }
-  return false;
 }
 
-bool readRequest(WiFiClient &c, Request &req) {
-  const uint32_t deadline = millis() + kIoTimeoutMs;
-  String line;
-  if (!readLine(c, line, deadline)) return false;
-  const int sp1 = line.indexOf(' ');
-  const int sp2 = line.indexOf(' ', sp1 + 1);
-  if (sp1 < 0 || sp2 < 0) return false;
-  req.method = line.substring(0, sp1);
-  req.path = line.substring(sp1 + 1, sp2);
+// The TP_SESSIONID value from the Cookie header ("" if none).
+std::string cookieOf(httpd_req_t *req) {
+  const size_t len = httpd_req_get_hdr_value_len(req, "Cookie");
+  if (!len || len > 512) return {};
+  std::string hdr(len + 1, '\0');
+  if (httpd_req_get_hdr_value_str(req, "Cookie", &hdr[0], hdr.size()) != ESP_OK) return {};
+  hdr.resize(len);
+  const size_t sid = hdr.find("TP_SESSIONID=");
+  if (sid == std::string::npos) return {};
+  const size_t end = hdr.find(';', sid);
+  std::string v = hdr.substr(sid + 13, end == std::string::npos ? std::string::npos : end - sid - 13);
+  while (!v.empty() && v.back() == ' ') v.pop_back();
+  while (!v.empty() && v.front() == ' ') v.erase(0, 1);
+  return v;
+}
 
-  long contentLength = 0;
-  while (readLine(c, line, deadline) && line.length()) {
-    String lower = line;
-    lower.toLowerCase();
-    if (lower.startsWith("content-length:")) {
-      contentLength = line.substring(15).toInt();
-    } else if (lower.startsWith("cookie:")) {
-      const int sid = line.indexOf("TP_SESSIONID=");
-      if (sid >= 0) {
-        int end = line.indexOf(';', sid);
-        req.cookie = end > 0 ? line.substring(sid + 13, end) : line.substring(sid + 13);
-        req.cookie.trim();
-      }
-    }
-  }
-  if (contentLength < 0 || contentLength > static_cast<long>(kMaxBody)) return false;
-  req.body.resize(contentLength);
+bool readBody(httpd_req_t *req, std::vector<uint8_t> &body) {
+  if (req->content_len > kMaxBody) return false;
+  body.resize(req->content_len);
   size_t got = 0;
-  while (got < req.body.size() && static_cast<int32_t>(millis() - deadline) < 0) {
-    const int n = c.read(req.body.data() + got, req.body.size() - got);
-    if (n > 0) got += n;
-    else if (!c.connected()) break;
-    else delay(1);
+  int timeouts = 0;
+  while (got < body.size()) {
+    const int n = httpd_req_recv(req, reinterpret_cast<char *>(body.data()) + got, body.size() - got);
+    if (n == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts < 2) continue;
+    if (n <= 0) return false;
+    got += n;
   }
-  return got == req.body.size();
+  return true;
 }
 
-void respond(WiFiClient &c, int status, const uint8_t *body = nullptr, size_t len = 0,
-             const char *setCookie = nullptr) {
-  const char *reason = status == 200 ? "OK" : status == 403 ? "Forbidden" : status == 404 ? "Not Found" : "Bad Request";
-  char hdr[256];
-  int n = snprintf(hdr, sizeof(hdr),
-                   "HTTP/1.1 %d %s\r\nContent-Type: application/octet-stream\r\nContent-Length: %u\r\n",
-                   status, reason, static_cast<unsigned>(len));
-  if (setCookie) n += snprintf(hdr + n, sizeof(hdr) - n, "Set-Cookie: %s\r\n", setCookie);
-  n += snprintf(hdr + n, sizeof(hdr) - n, "Connection: close\r\n\r\n");
-  c.write(reinterpret_cast<const uint8_t *>(hdr), n);
-  if (len) c.write(body, len);
+esp_err_t respond(httpd_req_t *req, int status, const uint8_t *body = nullptr, size_t len = 0,
+                  const char *setCookie = nullptr) {
+  httpd_resp_set_status(req, status == 200   ? HTTPD_200
+                             : status == 403 ? "403 Forbidden"
+                             : status == 404 ? HTTPD_404
+                                             : HTTPD_400);
+  httpd_resp_set_type(req, "application/octet-stream");
+  if (setCookie) httpd_resp_set_hdr(req, "Set-Cookie", setCookie);
+  httpd_resp_set_hdr(req, "Connection", "close");
+  const esp_err_t err = httpd_resp_send(req, reinterpret_cast<const char *>(body), len);
+  httpd_sess_trigger_close(req->handle, httpd_req_to_sockfd(req));
+  return err;
 }
 
-void handshake1(WiFiClient &c, const Request &req) {
-  if (req.body.size() != 16) return respond(c, 400);
+esp_err_t handshake1(httpd_req_t *req) {
+  std::vector<uint8_t> body;
+  if (!readBody(req, body) || body.size() != 16) return respond(req, 400);
   Session &s = allocate();
-  memcpy(s.local, req.body.data(), 16);
+  memcpy(s.local, body.data(), 16);
   esp_fill_random(s.remote, 16);
   uint8_t out[48];
   memcpy(out, s.remote, 16);
   klap::handshake1Hash(s.local, s.remote, s_auth, out + 16);
   char cookie[80];
   snprintf(cookie, sizeof(cookie), "TP_SESSIONID=%s;TIMEOUT=%d", s.cookie, TAPO_SESSION_TIMEOUT_S);
-  respond(c, 200, out, sizeof(out), cookie);
+  return respond(req, 200, out, sizeof(out), cookie);
 }
 
-void handshake2(WiFiClient &c, const Request &req) {
-  Session *s = find(req.cookie);
-  if (!s || s->established || req.body.size() != 32) return respond(c, 403);
+esp_err_t handshake2(httpd_req_t *req) {
+  std::vector<uint8_t> body;
+  if (!readBody(req, body)) return respond(req, 400);
+  Session *s = find(cookieOf(req));
+  if (!s || s->established || body.size() != 32) return respond(req, 403);
   uint8_t expect[32];
   klap::handshake2Hash(s->local, s->remote, s_auth, expect);
-  if (memcmp(expect, req.body.data(), 32) != 0) {
+  char ip[48];
+  peer(req, ip, sizeof(ip));
+  if (memcmp(expect, body.data(), 32) != 0) {
     // The client's credentials differ from ours (or it's not a KLAP client).
-    Serial.printf("[tapo] %s: handshake2 rejected (credentials mismatch?)\n",
-                  c.remoteIP().toString().c_str());
+    Serial.printf("[tapo] %s: handshake2 rejected (credentials mismatch?)\n", ip);
     s->used = false;
-    return respond(c, 403);
+    return respond(req, 403);
   }
   s->cipher.init(s->local, s->remote, s_auth);
   s->lastSeq = s->cipher.initialSeq();
   s->established = true;
   s->lastUseMs = millis();
-  Serial.printf("[tapo] %s: session established\n", c.remoteIP().toString().c_str());
-  respond(c, 200);
+  Serial.printf("[tapo] %s: session established\n", ip);
+  return respond(req, 200);
 }
 
-void request(WiFiClient &c, const Request &req) {
-  Session *s = find(req.cookie);
-  if (!s || !s->established) return respond(c, 403);
-  const int q = req.path.indexOf("seq=");
-  if (q < 0) return respond(c, 400);
-  const int32_t seq = static_cast<int32_t>(strtol(req.path.c_str() + q + 4, nullptr, 10));
+esp_err_t request(httpd_req_t *req) {
+  std::vector<uint8_t> body;
+  if (!readBody(req, body)) return respond(req, 400);
+  Session *s = find(cookieOf(req));
+  if (!s || !s->established) return respond(req, 403);
+  char query[64];
+  char seqStr[16];
+  if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
+      httpd_query_key_value(query, "seq", seqStr, sizeof(seqStr)) != ESP_OK) {
+    return respond(req, 400);
+  }
+  const int32_t seq = static_cast<int32_t>(strtol(seqStr, nullptr, 10));
   // Reject replays: seq must move forward (wrap-aware, like the device's int32 counter).
   if (static_cast<int32_t>(static_cast<uint32_t>(seq) - static_cast<uint32_t>(s->lastSeq)) <= 0) {
-    return respond(c, 403);
+    return respond(req, 403);
   }
   std::string plain;
-  if (!s->cipher.open(seq, req.body.data(), req.body.size(), plain)) return respond(c, 403);
+  if (!s->cipher.open(seq, body.data(), body.size(), plain)) return respond(req, 403);
   s->lastSeq = seq;
   s->lastUseMs = millis();
 
   const std::string reply = tapo_device::handle(plain.data(), plain.size());
-  std::vector<uint8_t> body;
-  s->cipher.seal(seq, reinterpret_cast<const uint8_t *>(reply.data()), reply.size(), body);
-  respond(c, 200, body.data(), body.size());
-}
-
-void serve(WiFiClient &c) {
-  c.setNoDelay(true);
-  Request req;
-  if (!readRequest(c, req)) return;
-  if (req.method != "POST") return respond(c, 404);
-  if (req.path == "/app/handshake1") return handshake1(c, req);
-  if (req.path == "/app/handshake2") return handshake2(c, req);
-  if (req.path.startsWith("/app/request")) return request(c, req);
-  respond(c, 404);
-}
-
-void task(void *) {
-  bool listening = false;
-  for (;;) {
-    if (WiFi.status() != WL_CONNECTED) {
-      vTaskDelay(pdMS_TO_TICKS(200));
-      continue;
-    }
-    if (!listening) {
-      s_server.begin();
-      s_server.setNoDelay(true);
-      listening = true;
-      Serial.printf("[tapo] KLAP server on %s:%u\n", WiFi.localIP().toString().c_str(), kPort);
-    }
-    WiFiClient c = s_server.accept();
-    if (c) {
-      serve(c);
-      c.stop();
-    } else {
-      vTaskDelay(pdMS_TO_TICKS(5));
-    }
-  }
+  std::vector<uint8_t> out;
+  s->cipher.seal(seq, reinterpret_cast<const uint8_t *>(reply.data()), reply.size(), out);
+  return respond(req, 200, out.data(), out.size());
 }
 
 }  // namespace
 
-void begin() {
+void begin(httpd_handle_t server) {
   klap::authHash(TAPO_EMAIL, TAPO_PASSWORD, s_auth);
-  xTaskCreate(task, "tapo", 8192, nullptr, 3, nullptr);
+  static const httpd_uri_t kUris[] = {
+      {"/app/handshake1", HTTP_POST, handshake1, nullptr},
+      {"/app/handshake2", HTTP_POST, handshake2, nullptr},
+      {"/app/request", HTTP_POST, request, nullptr},  // matched on the path; ?seq= is the query
+  };
+  for (const httpd_uri_t &u : kUris) httpd_register_uri_handler(server, &u);
 }
 
 }  // namespace tapo_server

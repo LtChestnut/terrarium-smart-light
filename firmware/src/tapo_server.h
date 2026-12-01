@@ -1,4 +1,5 @@
-// KLAP v2 HTTP server on port 80: the device side of the Tapo local protocol.
+// KLAP v2 over HTTP: the device side of the Tapo local protocol, as handlers on the shared
+// esp_http_server (port 80, see web.h).
 //
 //   POST /app/handshake1          body local_seed(16)   -> remote_seed || SHA256(local||remote||auth)
 //                                                          + Set-Cookie TP_SESSIONID=..;TIMEOUT=86400
@@ -7,12 +8,16 @@
 //
 // Unknown or expired sessions, bad signatures and replayed seqs get HTTP 403, which makes
 // clients (the knob, python-kasa) re-handshake. Several sessions are kept so more than one
-// controller can talk to the light at once.
+// controller can talk to the light at once. KLAP replies carry "Connection: close" and the
+// socket is closed after each one, as before the move to esp_http_server.
+// The session table is only touched from the httpd task, so it needs no lock.
 #pragma once
+
+#include <esp_http_server.h>
 
 namespace tapo_server {
 
-// Runs the server in its own task. Requires secrets.h credentials.
-void begin();
+// Derives the auth hash from secrets.h and registers the /app/* handlers.
+void begin(httpd_handle_t server);
 
 }  // namespace tapo_server

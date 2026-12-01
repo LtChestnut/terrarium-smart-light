@@ -31,3 +31,7 @@ hardware/.history/
 
 # --- Fabrication-Toolkit output (regenerate per order, see hardware/README.md) ---
 hardware/production/
+
+# --- Generated web portal (firmware/scripts/embed_portal.py) ---
+firmware/src/portal_gz.h
+firmware/src/build_info.h
