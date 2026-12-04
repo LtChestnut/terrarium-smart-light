@@ -39,7 +39,7 @@ struct Status {
   char base[64] = {};       // effective base topic
 };
 
-void begin(bool online);
+void begin();  // the task waits for Wi-Fi
 Settings settings();
 // Validates, saves and reconnects. False with a message on error.
 bool setSettings(const Settings &s, char *err, size_t errLen);

@@ -16,6 +16,10 @@ Source s_candidate = Source::None;
 uint8_t s_candidateCount = 0;
 bool s_tempInit = false;
 
+int16_t s_log[TEMP_LOG_N];
+int s_logHead = 0, s_logCount = 0;  // head = next slot to write
+uint32_t s_logMs = 0;               // when the newest sample was taken
+
 // Plan section 3: voltage across the 5.1 kOhm Rd for each Rp advertisement.
 // Readings in the gaps between bands keep the previous classification.
 bool classify(uint16_t mv, Source &out) {
@@ -47,9 +51,8 @@ float ntcCelsius(uint16_t mv, bool &fault) {
 
 float derate(float c) {
   if (c <= DERATE_START_C) return 1.0f;
-  if (c >= DERATE_END_C) return DERATE_MIN_FACTOR;
-  const float t = (c - DERATE_START_C) / (DERATE_END_C - DERATE_START_C);
-  return 1.0f - t * (1.0f - DERATE_MIN_FACTOR);
+  if (c >= SHUTDOWN_C) return 0.0f;
+  return (SHUTDOWN_C - c) / (SHUTDOWN_C - DERATE_START_C);
 }
 
 }  // namespace
@@ -109,6 +112,13 @@ void update() {
     s_st.boardC = s_tempInit ? s_st.boardC * 0.8f + c * 0.2f : c;
     s_tempInit = true;
   }
+  const uint32_t nowMs = millis();
+  if (s_logCount == 0 || nowMs - s_logMs >= TEMP_LOG_S * 1000UL) {
+    s_log[s_logHead] = fault ? kTempNone : static_cast<int16_t>(lroundf(s_st.boardC * 10));
+    s_logHead = (s_logHead + 1) % TEMP_LOG_N;
+    if (s_logCount < TEMP_LOG_N) ++s_logCount;
+    s_logMs = nowMs;
+  }
   if (s_st.boardC >= SHUTDOWN_C) s_st.overTemp = true;
   else if (s_st.boardC <= SHUTDOWN_RELEASE_C) s_st.overTemp = false;
   s_st.thermalFactor = s_st.overTemp ? 0.0f : fault ? NTC_FAULT_FACTOR : derate(s_st.boardC);
@@ -120,6 +130,15 @@ Status status() {
   const Status s = s_st;
   portEXIT_CRITICAL(&s_mux);
   return s;
+}
+
+int tempHistory(int16_t *out, uint32_t &ageMs) {
+  portENTER_CRITICAL(&s_mux);
+  const int n = s_logCount;
+  for (int i = 0; i < n; ++i) out[i] = s_log[(s_logHead - n + i + TEMP_LOG_N) % TEMP_LOG_N];
+  ageMs = millis() - s_logMs;
+  portEXIT_CRITICAL(&s_mux);
+  return n;
 }
 
 bool limit(float &white, rgb::Pixel *px, int n) {

@@ -6,8 +6,10 @@
 // A point can also drive the RGB ring (ringBri >= 0): ring brightness is interpolated between
 // ring points like the white; hue, saturation and effect hold from the earlier ring point.
 // Points with ringBri = -1 leave the ring alone; a program with no ring points never touches it.
-// Evaluation resolves the points to today's local minute of day, sorts them, and interpolates
-// linearly (in perceptual brightness) between neighbours, wrapping around midnight.
+// A point applies every day, or only on Sunday-Thursday or Friday and Saturday (local calendar
+// day), so weeknights and weekend nights can differ.
+// Evaluation finds the points before and after now, over the days each applies to, and
+// interpolates linearly (in perceptual brightness) between them, across midnight.
 // The scheduler feeds light::setScheduled() every second; that never counts as a manual change.
 #pragma once
 
@@ -23,11 +25,14 @@ namespace schedule {
 
 enum class Anchor : uint8_t { Clock = 0, Sunrise = 1, Sunset = 2 };
 
+enum class Days : uint8_t { All = 0, SunThu = 1, FriSat = 2 };
+
 struct Point {
   Anchor anchor = Anchor::Clock;
   int16_t minutes = 0;     // Clock: 0..1439; Sunrise/Sunset: -720..720
   uint8_t brightness = 0;  // 0..100
   uint16_t ct = WHITE_NATIVE_K;
+  Days days = Days::All;
   int8_t ringBri = -1;     // -1 = no ring control at this point, else 0..100
   uint16_t ringHue = 0;    // 0..360
   uint8_t ringSat = 0;     // 0..100
@@ -86,7 +91,8 @@ Status status();
 
 const char *anchorName(Anchor a);  // "clock" | "sunrise" | "sunset"
 bool parseAnchor(const char *s, Anchor &out);
-// {"anchor":..,"minutes":..,"brightness":..,"ct":..[, "ring":{"bri","hue","sat","effect"}]} per point.
+// {"anchor":..,"minutes":..,"brightness":..,"ct":..,
+//  "days":"all|sun-thu|fri-sat" (optional)[, "ring":{"bri","hue","sat","effect"}]} per point.
 void toJson(const Program &p, JsonArray out);
 bool fromJson(JsonArrayConst in, Program &out, char *err, size_t errLen);
 

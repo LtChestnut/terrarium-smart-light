@@ -38,10 +38,20 @@ section{background:var(--panel);border:1px solid var(--line);border-radius:5px;p
 .ctl label{display:flex;justify-content:space-between;align-items:baseline;gap:1rem}
 .ctl .val{color:var(--muted)}
 input[type=range]{width:100%;accent-color:var(--fern);margin:.35rem 0 .1rem}
+/* Brightness sliders: filled to the level really shown (--a), hatched above the thermal ceiling (--m) */
+input.lvl{--a:0;--m:1.2;-webkit-appearance:none;appearance:none;background:none;height:18px;cursor:pointer;
+--trk:linear-gradient(90deg,var(--fern) calc(9px + (100% - 18px)*var(--a)),transparent 0),linear-gradient(90deg,var(--line) calc(9px + (100% - 18px)*var(--m)),var(--clay) 0,var(--clay) calc(11px + (100% - 18px)*var(--m)),transparent 0),repeating-linear-gradient(135deg,var(--clay) 0 3px,var(--night) 3px 6px)}
+input.lvl::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:var(--trk)}
+input.lvl::-moz-range-track{height:8px;border-radius:4px;background:var(--trk)}
+input.lvl::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-5px;border:2px solid var(--panel);border-radius:50%;background:var(--fern)}
+input.lvl::-moz-range-thumb{width:14px;height:14px;border:2px solid var(--panel);border-radius:50%;background:var(--fern)}
+.ctl .val.warn{color:var(--clay)}
 .note{font-size:.85rem;color:var(--muted)}
 .warn{color:var(--clay)}
 fieldset{border:0;margin:0;padding:0;min-width:0}
 fieldset:disabled{opacity:.45}
+#tPlot{touch-action:pan-y;min-height:170px}
+#tPlot svg{margin:.2rem 0 0}
 .tbar{display:block;margin-top:.35rem;max-width:22rem}
 .tbar svg{display:block;width:100%;height:auto}
 .sw{display:inline-block;width:1rem;height:1rem;border:1px solid var(--line);border-radius:3px;vertical-align:-.15rem;margin-left:.4rem}
@@ -59,7 +69,7 @@ svg text{font:11px var(--sans);fill:var(--muted)}
 .legend{display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.8rem;color:var(--muted)}
 .legend i{display:inline-block;width:.8rem;height:.6rem;margin-right:.3rem;vertical-align:0;border:1px solid var(--line)}
 .pts{margin-top:.5rem}
-.pt{display:grid;grid-template-columns:9rem 7rem 5.5rem 6.5rem 1fr 2rem;gap:.5rem;align-items:center;padding:.4rem 0;border-top:1px solid var(--line)}
+.pt{display:grid;grid-template-columns:8rem 9rem 7rem 5.5rem 6.5rem 1fr 2rem;gap:.5rem;align-items:center;padding:.4rem 0;border-top:1px solid var(--line)}
 .pt.h{color:var(--muted);font-size:.8rem;border-top:0;padding-bottom:.1rem}
 .pt.cur{background:#EFEADC}
 .pt .at{color:var(--muted);font-size:.85rem}
@@ -88,6 +98,8 @@ form .f>label{display:block;font-size:.85rem;color:var(--muted);margin-bottom:.1
 .nets li:hover,.nets li[aria-selected=true]{background:#EFEADC}
 .nets .sub{white-space:nowrap}
 footer{color:var(--muted);font-size:.8rem;margin-top:24px;border-top:1px solid var(--line);padding-top:10px}
+.banner{background:var(--panel);border:1px solid var(--clay);border-left-width:4px;border-radius:5px;padding:12px 18px;margin-bottom:16px}
+.banner p{margin:.2rem 0 .5rem}
 </style>
 </head>
 <body>
@@ -96,6 +108,12 @@ footer{color:var(--muted);font-size:.8rem;margin-top:24px;border-top:1px solid v
   <div><h1 id="name">Terrarium</h1><div class="sub">Terrarium grow light</div></div>
   <div class="meta"><span id="clock">--:--</span><span id="net" class="off"><span class="dot"></span><span id="netTxt">connecting</span></span></div>
 </header>
+
+<div class="banner" id="apBanner" role="status" hidden>
+  <h2>Connect the light to your Wi-Fi</h2>
+  <p id="apTxt"></p>
+  <button type="button" class="b p" id="apGo">Choose a network</button>
+</div>
 
 <div class="grid">
 <section aria-labelledby="hMode">
@@ -109,7 +127,7 @@ footer{color:var(--muted);font-size:.8rem;margin-top:24px;border-top:1px solid v
 
   <div class="ctl">
     <label for="bri"><span>White</span><span class="val" id="briV">&ndash;</span></label>
-    <input type="range" id="bri" min="0" max="100" step="1" value="0" aria-describedby="whiteNote">
+    <input type="range" class="lvl" id="bri" min="0" max="100" step="1" value="0" aria-describedby="whiteNote">
     <p class="note" id="whiteNote">&nbsp;</p>
   </div>
   <div class="ctl">
@@ -123,7 +141,7 @@ footer{color:var(--muted);font-size:.8rem;margin-top:24px;border-top:1px solid v
   <fieldset id="ringSet">
   <div class="ctl">
     <label for="rbri"><span>Brightness</span><span class="val" id="rbriV">&ndash;</span></label>
-    <input type="range" id="rbri" min="0" max="100" step="1" value="0" aria-describedby="ringNote">
+    <input type="range" class="lvl" id="rbri" min="0" max="100" step="1" value="0" aria-describedby="ringNote">
   </div>
   <div class="ctl">
     <label for="hue"><span>Colour <span class="sw" id="sw"></span></span><span class="val" id="hueV">&ndash;</span></label>
@@ -145,7 +163,6 @@ footer{color:var(--muted);font-size:.8rem;margin-top:24px;border-top:1px solid v
       <h3>Output</h3>
       <dl>
         <dt>Board</dt><dd id="sTemp">&ndash;</dd>
-        <dt>Derating</dt><dd id="sDerate">&ndash;</dd>
         <dt>Limits</dt><dd id="sLimits">&ndash;<span class="tbar" id="tBar"></span></dd>
         <dt>Power</dt><dd id="sSrc">&ndash;</dd>
         <dt>Budget</dt><dd id="sBudget">&ndash;</dd>
@@ -175,11 +192,14 @@ footer{color:var(--muted);font-size:.8rem;margin-top:24px;border-top:1px solid v
       </dl>
     </div>
   </div>
+  <div class="hd"><h3>Board temperature</h3><span class="sub num" id="tRead"></span></div>
+  <div id="tPlot"></div>
 </section>
 
 <section class="span" aria-labelledby="hSched">
   <h2 id="hSched">Schedule</h2>
-  <p class="sub">Used in Auto. Brightness moves in a straight line between points and wraps around midnight. Points can follow the clock or sunrise and sunset.</p>
+  <p class="sub">Used in Auto. Brightness moves in a straight line between points and wraps around midnight. Points can follow the clock or sunrise and sunset, and apply every day or only on some days.</p>
+  <div class="bar" id="dayView" role="group" aria-label="Days shown"><button type="button" class="b" data-g="sun-thu">Sunday to Thursday</button><button type="button" class="b" data-g="fri-sat">Friday and Saturday</button></div>
   <svg id="plot" viewBox="0 0 720 240" role="img" aria-label="Brightness over the day"></svg>
   <div class="legend"><span><i style="background:var(--night)"></i>night</span><span><i style="background:var(--clay);height:2px;border:0"></i>sunrise / sunset</span><span><i style="background:var(--ink);height:2px;border:0"></i>now</span><span><i style="background:var(--fern);height:2px;border:0"></i>white</span><span><i style="background:var(--sage);height:2px;border:0"></i>ring</span></div>
   <div class="pts" id="pts"></div>
@@ -226,7 +246,7 @@ footer{color:var(--muted);font-size:.8rem;margin-top:24px;border-top:1px solid v
       <div class="f"><label for="wSsid">Network name (SSID)</label><input type="text" id="wSsid" maxlength="32" spellcheck="false"></div>
       <div class="f"><label for="wPass">Password</label><input type="password" id="wPass" maxlength="63" autocomplete="new-password"></div>
     </div>
-    <p class="note">The light tries the new network for about 30 seconds. If it can't join, it goes back to the current one, so it can't get lost. This page loses contact during the test.</p>
+    <p class="note">The light tries the new network for about 30 seconds. If it can't join, it goes back to the current one (or keeps its own setup network), so it can't get lost. This page loses contact during the test.</p>
     <div class="bar"><button type="submit" class="b p" id="wGo">Connect</button><span class="msg" id="wMsg"></span></div>
   </form>
 </section>
@@ -319,35 +339,41 @@ function resolve(pts, ring) {
   pts.forEach((p, i) => {
     if (ring && !p.ring) return;
     out.push({m: wrap((p.anchor === "sunrise" ? s.rise : p.anchor === "sunset" ? s.set : 0) + p.minutes),
-      b: ring ? p.ring.bri : p.brightness, k: p.ct, i});
+      b: ring ? p.ring.bri : p.brightness, k: p.ct, i, days: p.days || "all"});
   });
   return out.sort((a, b) => a.m - b.m || a.i - b.i);
 }
-function evalAt(r, m) {
-  const n = r.length;
-  if (!n) return {b: 0, k: 3000, prev: -1, next: -1};
-  let prev = n - 1;
-  for (let i = 0; i < n; i++) { if (r[i].m <= m) prev = i; else break; }
-  const next = (prev + 1) % n;
-  let span = r[next].m - r[prev].m; if (span <= 0) span += 1440;
-  let t = m - r[prev].m; if (t < 0) t += 1440;
-  const f = n === 1 ? 0 : t / span;
-  return {b: r[prev].b + (r[next].b - r[prev].b) * f, k: r[prev].k + (r[next].k - r[prev].k) * f, prev, next};
+function evalAt(r, m, wday) {
+  let prev = null, next = null, pa = 0, na = 0;
+  for (let d = -7; d <= 7; d++) for (const p of r) {
+    if (!onDay(p.days, (wday + d + 7) % 7)) continue;
+    const at = p.m + d * 1440;
+    if (at <= m) { if (!prev || at >= pa) { prev = p; pa = at; } }
+    else if (!next || at < na) { next = p; na = at; }
+  }
+  return prev && next ? {b: prev.b + (next.b - prev.b) * (m - pa) / (na - pa)} : {b: 0};
 }
 
 /* ---------- plot ---------- */
+let viewSel = null;                      // day group picked for the plot; null = today's
+const today = () => S && S.clock.time_valid ? new Date(S.clock.local.slice(0, 10) + "T12:00").getDay() : 2;
+const group = d => d === 5 || d === 6 ? "fri-sat" : "sun-thu";
+const onDay = (days, d) => days === "all" || days === group(d);
+const viewDay = () => !viewSel || viewSel === group(today()) ? today() : viewSel === "fri-sat" ? 5 : 2;
+document.querySelectorAll("#dayView button").forEach(b => { b.onclick = () => { viewSel = b.dataset.g; plot(); }; });
 const C = {night: "#E5DECF", line: "#D9D0BD", clay: "#B07D48", ink: "#2E3A2C", fern: "#4E6B43", sage: "#8B9A6B", panel: "#F8F5EE"};
 const W = 720, H = 240, L = 38, R = 12, T = 26, B = 26;
 const px = m => (L + (W - L - R) * m / 1440).toFixed(1);
 const py = b => (T + (H - T - B) * (1 - b / 100)).toFixed(1);
 function pathFor(r) {
   let d = "";
-  for (let m = 0; m <= 1440; m += 5) d += (m ? "L" : "M") + px(m) + " " + py(evalAt(r, m === 1440 ? 1439.99 : m).b);
+  for (let m = 0; m <= 1440; m += 5) d += (m ? "L" : "M") + px(m) + " " + py(evalAt(r, m === 1440 ? 1439.99 : m, viewDay()).b);
   return d;
 }
 function plot() {
   const r = resolve(edit), rr = resolve(edit, true);
   const c = S ? S.clock : null;
+  document.querySelectorAll("#dayView button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.g === group(viewDay()))));
   let g = "";
   const band = (a, b) => { if (b > a) g += `<rect x="${px(a)}" y="${T}" width="${(px(b) - px(a)).toFixed(1)}" height="${H - T - B}" fill="${C.night}"/>`; };
   if (c && c.polar === "night") band(0, 1440);
@@ -373,12 +399,13 @@ function plot() {
   g += `<path d="${line} L${px(1440)} ${py(0)} L${px(0)} ${py(0)} Z" fill="${C.sage}" fill-opacity="0.18" stroke="none"/>`;
   g += `<path d="${line}" fill="none" stroke="${C.fern}" stroke-width="2" stroke-linejoin="round"/>`;
   if (rr.length) g += `<path d="${pathFor(rr)}" fill="none" stroke="${C.sage}" stroke-width="1.6" stroke-dasharray="5 3"/>`;
-  if (S && S.schedule.active && S.clock.minute >= 0) {
+  if (S && S.schedule.active && S.clock.minute >= 0 && viewDay() === today()) {
     const m = S.clock.minute;
     g += `<line x1="${px(m)}" x2="${px(m)}" y1="${T}" y2="${H - B}" stroke="${C.ink}" stroke-width="1.4"/>`;
     g += `<text x="${px(m)}" y="${H - B - 6}" text-anchor="${m > 1300 ? "end" : "start"}" dx="${m > 1300 ? -4 : 4}" style="fill:${C.ink}">now</text>`;
   }
   for (const p of r) {
+    if (!onDay(p.days, viewDay())) continue;
     const src = edit[p.i];
     const what = src.anchor === "clock" ? fmt(src.minutes) : src.anchor + " " + (src.minutes < 0 ? "−" : "+") + Math.abs(src.minutes) + " min";
     g += `<circle cx="${px(p.m)}" cy="${py(p.b)}" r="4.5" fill="${C.panel}" stroke="${C.fern}" stroke-width="2"><title>Point ${p.i + 1}: ${what}, ${p.b} %, ${p.k} K${src.ring ? ", ring " + src.ring.bri + " %" : ""}</title></circle>`;
@@ -394,13 +421,14 @@ function rows() {
   r.forEach(p => { at[p.i] = p.m; });
   let cur = -1;
   if (S && S.schedule.active && !dirty) cur = S.schedule.seg_from;
-  let h = `<div class="pt h"><span>Anchor</span><span>Time or offset</span><span>White</span><span>Colour temp.</span><span>Today</span><span></span></div>`;
+  let h = `<div class="pt h"><span>Days</span><span>Anchor</span><span>Time or offset</span><span>White</span><span>Colour temp.</span><span>Today</span><span></span></div>`;
   edit.forEach((p, i) => {
     const t = p.anchor === "clock"
       ? `<input type="time" step="60" data-i="${i}" data-k="time" value="${fmt(p.minutes)}" aria-label="Time">`
       : `<span class="unit"><input type="number" min="-720" max="720" step="5" data-i="${i}" data-k="minutes" value="${p.minutes}" aria-label="Offset in minutes">min</span>`;
     const rg = p.ring || {bri: 0, hue: 75, sat: 80, effect: "solid"};
     h += `<div class="pt${i === cur ? " cur" : ""}">
+      <select data-i="${i}" data-k="days" aria-label="Days">${opt("all", "Every day", p.days || "all")}${opt("sun-thu", "Sun&ndash;Thu", p.days)}${opt("fri-sat", "Fri &amp; Sat", p.days)}</select>
       <select data-i="${i}" data-k="anchor" aria-label="Anchor">${opt("clock", "Clock time", p.anchor)}${opt("sunrise", "Sunrise &plusmn;", p.anchor)}${opt("sunset", "Sunset &plusmn;", p.anchor)}</select>${t}
       <span class="unit"><input type="number" min="0" max="100" step="1" data-i="${i}" data-k="brightness" value="${p.brightness}" aria-label="White brightness">%</span>
       <span class="unit"><input type="number" min="2500" max="6500" step="100" data-i="${i}" data-k="ct" value="${p.ct}" aria-label="Colour temperature">K</span>
@@ -430,7 +458,8 @@ $("pts").addEventListener("change", e => {
   const el = e.target, i = +el.dataset.i, k = el.dataset.k;
   if (!k) return;
   const p = edit[i];
-  if (k === "anchor") {
+  if (k === "days") p.days = el.value;
+  else if (k === "anchor") {
     const was = resolve(edit).find(q => q.i === i).m;
     p.anchor = el.value;
     p.minutes = el.value === "clock" ? was : 0;
@@ -514,7 +543,7 @@ function hueText(h, s) { return h + "°, " + s + " %"; }
 
 $("bri").addEventListener("input", () => {
   const v = +$("bri").value;
-  $("briV").textContent = v ? v + " %" : "off";
+  showLevel("bri");
   send("light", {brightness: v});
 });
 $("ct").addEventListener("input", () => {
@@ -525,7 +554,7 @@ $("ct").addEventListener("input", () => {
 $("ctDef").onclick = () => send("light", {ct: S ? S.light.native_ct || 3000 : 3000});
 $("rbri").addEventListener("input", () => {
   const v = +$("rbri").value;
-  $("rbriV").textContent = v ? v + " %" : "off";
+  showLevel("rbri");
   send("ring", {bri: v});
 });
 for (const id of ["hue", "sat"]) {
@@ -552,6 +581,25 @@ document.querySelectorAll(".seg button").forEach(b => {
 });
 
 /* ---------- rendering ---------- */
+// A brightness slider and its value: the thumb is the setting, the fill is what the thermal limit
+// leaves of it, and the hatched end is out of reach until the board cools.
+function showLevel(id) {
+  const el = $(id), v = +el.value, t = S && S.thermal, max = t ? t.max_pct : 100, hot = max < 100;
+  const real = Math.round(v * max / 100);
+  el.style.setProperty("--a", v * max / 10000 || -.2);
+  el.style.setProperty("--m", hot ? max / 100 || -.2 : 1.2);
+  const out = $(id + "V"), thr = hot && v > 0 && !(id === "rbri" && S.light.tint);
+  out.textContent = !v ? "off" : !thr ? v + " %" : "set " + v + " %, " + (max ? "thermally limited to " + real + " %" : "off (too hot)");
+  out.classList.toggle("warn", thr);
+  el.setAttribute("aria-valuetext", out.textContent);
+}
+function throttle() {
+  const t = S.thermal;
+  if (t.max_pct >= 100) return "";
+  if (t.ntc_fault) return " Temperature sensor fault: brightness limited to " + t.max_pct + " %.";
+  if (t.overtemp) return " Too hot: LEDs off until the board cools to " + Math.round(t.release_c) + " °C.";
+  return " Thermal throttling: the board is at " + Math.round(t.board_c) + " °C, so 100 % now means " + t.max_pct + " %.";
+}
 function explain() {
   const sc = S.schedule, l = S.light, rg = l.ring;
   const ring = rg.on ? "; ring " + rg.bri + " % " + FXNAME[rg.effect].toLowerCase() : "";
@@ -570,12 +618,12 @@ function explain() {
 }
 function renderMode() {
   document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === S.mode)));
-  $("explain").textContent = explain();
+  $("explain").textContent = explain() + (S.mode === "off" ? "" : throttle());
   const l = S.light, rg = l.ring, schedRing = S.scheduled.ring.active;
   if (!held("light")) {
     $("bri").value = l.on ? l.brightness : 0;
-    $("briV").textContent = l.on ? l.brightness + " %" : "off";
   }
+  showLevel("bri");
   if (!held("light")) {
     $("ct").value = l.ct; $("ctV").textContent = l.ct + " K" + (l.tint ? "" : " (default)");
   }
@@ -584,11 +632,11 @@ function renderMode() {
   $("ringSet").disabled = !!l.tint;
   if (!held("ring")) {
     $("rbri").value = rg.on ? rg.bri : 0;
-    $("rbriV").textContent = rg.on ? rg.bri + " %" : "off";
     $("hue").value = rg.hue; $("sat").value = rg.sat;
     $("hueV").textContent = hueText(rg.hue, rg.sat); $("sw").style.background = hsl(rg.hue, rg.sat);
     $("fx").value = rg.effect; $("spd").value = rg.speed; $("spdV").textContent = SPEEDS[rg.speed - 1];
   }
+  showLevel("rbri");
   if (!held("light") && !$("whiteNote").classList.contains("warn")) {
     say("whiteNote", S.mode === "auto" ? "Moving this takes over from the schedule at its current level and switches to Manual." :
       S.mode === "off" ? "Moving this turns the white on (Manual)." : "0 turns the white off; the ring stays as it is. Off (above) turns everything off.");
@@ -597,7 +645,7 @@ function renderMode() {
     say("ringNote", "The ring is showing the white's colour temperature (" + l.ct + " K). Press Default colour temperature (" + native + " K) to control the ring.");
   } else if (!held("ring") && !$("ringNote").classList.contains("warn")) {
     say("ringNote", S.mode === "auto" ? (schedRing ? "The schedule drives the ring; changing it switches to Manual." : "The ring is yours; the schedule keeps running.") :
-      "Ring at 100 % is capped at " + S.limits.ring_max_bri + " % drive to keep the board cool.");
+      "The ring dims with the white if the board gets hot.");
   }
   if (S.mode === "auto" && !held("light") && !held("ring")) {   // a takeover note has done its job
     for (const id of ["whiteNote", "ringNote"]) if ($(id).classList.contains("warn") && $(id).textContent.indexOf("Switched") === 0) $(id).className = "note";
@@ -614,8 +662,6 @@ function render(fresh) {
   if (fresh) renderMode();
   $("sTemp").textContent = t.ntc_fault ? "sensor fault (running at half power)" : t.board_c.toFixed(1) + " °C" + (t.overtemp ? ", over-temperature: LEDs off" : "");
   $("sTemp").className = t.ntc_fault || t.overtemp ? "warn" : "";
-  $("sDerate").textContent = t.factor >= 1 ? "none" : "output × " + t.factor.toFixed(2);
-  $("sDerate").className = t.factor < 1 ? "warn" : "";
   renderLimits(t);
   $("sSrc").textContent = p.source + " (CC " + p.cc_mv + " mV)";
   $("sBudget").textContent = p.budget_ma + " mA for LEDs";
@@ -626,14 +672,18 @@ function render(fresh) {
   $("sRise").textContent = sunTxt(c.sunrise); $("sSet").textContent = sunTxt(c.sunset);
   $("sLoc").textContent = lo.have ? (lo.source === "manual" ? "manual, " : (lo.city ? lo.city + ", " + lo.country + ", " : "")) + lo.lat.toFixed(3) + ", " + lo.lon.toFixed(3) + (lo.source === "cache" ? " (cached)" : "")
     : (lo.fetching ? "looking up…" : "unknown" + (lo.error ? " (" + lo.error + ")" : ""));
-  $("sWifi").textContent = n.ssid + ", " + n.rssi + " dBm";
-  $("sIp").textContent = n.ip + " (" + n.hostname + ")";
+  const ap = n.ap || {};
+  $("sWifi").textContent = (n.online ? n.ssid + ", " + n.rssi + " dBm" : "not connected") + (ap.active ? "; setup network " + ap.ssid + " is open" : "");
+  $("sIp").textContent = (n.online ? n.ip : ap.active ? ap.ip : "none") + " (" + n.hostname + ")";
   $("sMac").textContent = n.mac;
   $("sMqtt").textContent = mq.enabled ? mq.state + (mq.connected ? " · " + mq.base_topic : "") : "disabled";
   $("sFw").textContent = S.fw + " on " + S.chip;
   $("sUp").textContent = dur(S.uptime_s);
   $("sHeap").textContent = Math.round(S.heap_free / 1024) + " KB (lowest " + Math.round(S.heap_min / 1024) + " KB)";
-  if (!wifiWait) $("wNow").textContent = "Connected to " + n.ssid + " (" + n.rssi + " dBm, " + n.source + " settings) as " + n.ip + ".";
+  if (!wifiWait) $("wNow").textContent = n.online
+    ? "Connected to " + n.ssid + " (" + n.rssi + " dBm, " + n.source + " settings) as " + n.ip + "." + (ap.active ? " The setup network " + ap.ssid + " closes shortly." : "")
+    : "Not connected to a network." + (ap.active ? " The light is hosting its own setup network, " + ap.ssid + ", at " + ap.ip + "." : "");
+  renderAp(n);
   if (!dirty && !$("pts").contains(document.activeElement)) rows();
   plot();
 }
@@ -641,6 +691,50 @@ function online(ok) {
   $("net").className = ok ? "" : "off";
   $("netTxt").textContent = ok ? "online" : "not reachable";
 }
+
+/* ---------- temperature graph: up to the last hour, or since boot ---------- */
+let temps = null, tempsAt = 0, tempsRx = 0, tHover = null;   // tHover: pointer x in the plot, or null
+const ago = s => s < 45 ? "now" : s < 90 ? "1 min ago" : Math.round(s / 60) + " min ago";
+async function loadTemps() {
+  if (Date.now() - tempsAt < 15000) return;
+  tempsAt = Date.now();
+  try { temps = await api("GET", "/api/temps", undefined, 4000); tempsRx = Date.now(); } catch (e) { /* keep the last one */ }
+}
+function plotTemps() {
+  const t = S && S.thermal, box = $("tPlot");
+  if (!t || !temps) return;
+  const late = (Date.now() - tempsRx) / 1000, n = temps.c.length;
+  const pts = temps.c.map((c, i) => ({a: temps.age_s + late + (n - 1 - i) * temps.interval_s, c})).filter(p => p.a <= 3600);
+  pts.push({a: 0, c: t.ntc_fault ? null : t.board_c});
+  const ok = pts.filter(p => p.c != null);
+  if (!ok.length) { box.innerHTML = ""; $("tRead").textContent = "no readings"; return; }
+  const cs = ok.map(p => p.c), mn = Math.min(...cs), mx = Math.max(...cs);
+  let lo = Math.floor((mn - 2) / 10) * 10, hi = Math.ceil((mx + 2) / 10) * 10;
+  if (hi - lo < 20) lo -= 10;
+  const w = box.clientWidth || 480, h = 170, l = 44, r = 8, tp = 8, bt = 24;
+  const span = Math.max(60, pts[0].a), x = a => l + (w - l - r) * (1 - a / span), y = c => tp + (h - tp - bt) * (hi - c) / (hi - lo);
+  let g = "";
+  for (let v = lo; v <= hi; v += 10)
+    g += `<line x1="${l}" x2="${w - r}" y1="${y(v)}" y2="${y(v)}" stroke="${C.line}" stroke-width=".6"/><text x="${l - 6}" y="${y(v) + 4}" text-anchor="end">${v} °C</text>`;
+  const min = span / 60, step = min <= 3 ? 1 : min <= 12 ? 3 : min <= 30 ? 10 : 15;
+  for (let m = 0; m <= min + .5; m += step)
+    g += `<text x="${Math.max(l, x(m * 60))}" y="${h - 6}" text-anchor="${m === 0 ? "end" : x(m * 60) < l + 24 ? "start" : "middle"}">${m ? "−" + m + " min" : "now"}</text>`;
+  for (const [v, label] of [[t.derate_start_c, "dims"], [t.shutdown_c, "off"]]) if (v > lo && v <= hi)
+    g += `<line x1="${l}" x2="${w - r}" y1="${y(v)}" y2="${y(v)}" stroke="${C.clay}" stroke-width="1.2" stroke-dasharray="3 3"/><text x="${l + 4}" y="${y(v) + 12}">${label}</text>`;
+  let d = "", pen = false;
+  for (const p of pts) { if (p.c == null) { pen = false; continue; } d += (pen ? "L" : "M") + x(p.a).toFixed(1) + " " + y(p.c).toFixed(1); pen = true; }
+  g += `<path d="${d}" fill="none" stroke="${C.fern}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  let hit = null;
+  if (tHover != null) for (const p of ok) if (!hit || Math.abs(x(p.a) - tHover) < Math.abs(x(hit.a) - tHover)) hit = p;
+  const at = hit || ok[ok.length - 1];
+  if (hit) g += `<line x1="${x(at.a)}" x2="${x(at.a)}" y1="${tp}" y2="${h - bt}" stroke="${C.ink}" stroke-width="1"/>`;
+  g += `<circle cx="${x(at.a)}" cy="${y(at.c)}" r="4" fill="${C.fern}" stroke="${C.panel}" stroke-width="2"/>`;
+  $("tRead").textContent = hit ? at.c.toFixed(1) + " °C, " + ago(at.a) : "low " + mn.toFixed(1) + ", high " + mx.toFixed(1) + " °C";
+  box.innerHTML = `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Board temperature over the last ${Math.round(min)} minutes: now ${t.ntc_fault ? "unknown" : t.board_c.toFixed(1) + " °C"}, low ${mn.toFixed(1)}, high ${mx.toFixed(1)}">${g}</svg>`;
+}
+$("tPlot").addEventListener("pointermove", e => { tHover = e.clientX - $("tPlot").getBoundingClientRect().left; plotTemps(); });
+$("tPlot").addEventListener("pointerleave", () => { tHover = null; plotTemps(); });
+window.addEventListener("resize", plotTemps);
 
 let pollTimer = null, uploading = false;
 async function poll() {
@@ -653,6 +747,8 @@ async function poll() {
     const fresh = started >= lastWrite;   // taken after our last write landed
     if (fresh || !S) S = st; else { st.mode = S.mode; st.light = S.light; S = st; }
     render(true);
+    await loadTemps();
+    plotTemps();
     if (!setLoaded) loadSettings();
     if (wifiWait) wifiCheck();
   } catch (e) {
@@ -663,6 +759,17 @@ async function poll() {
 }
 
 /* ---------- Wi-Fi ---------- */
+// This page came over the light's setup access point (not the home network).
+const viaAp = () => !!(S && S.network.ap && S.network.ap.active && location.hostname === S.network.ap.ip);
+let apScanned = false;
+function renderAp(n) {
+  const ap = n.ap || {};
+  $("apBanner").hidden = !ap.active || n.online;
+  if (!ap.active || n.online) return;
+  $("apTxt").textContent = "The light couldn't reach a Wi-Fi network, so it's hosting its own (" + ap.ssid + "). Pick your network below and enter its password. Once the light has joined it, reconnect this device to your Wi-Fi and open the light's new address, shown here.";
+  if (!apScanned && viaAp()) { apScanned = true; scan(false); }   // list the networks straight away
+}
+$("apGo").onclick = () => { $("hWifi").scrollIntoView({behavior: "smooth"}); if (!apScanned) { apScanned = true; scan(true); } };
 let scanTimer = null;
 async function scan(refresh) {
   clearTimeout(scanTimer);
@@ -689,7 +796,7 @@ $("fWifi").onsubmit = async e => {
   try {
     const j = await api("POST", "/api/wifi", {ssid, password}, 5000);
     $("wPass").value = "";
-    wifiWait = {ssid, since: Date.now(), limit: (j.timeout_s || 25) * 1000, ip: S ? S.network.ip : location.hostname};
+    wifiWait = {ssid, since: Date.now(), limit: (j.timeout_s || 25) * 1000, ap: viaAp(), ip: S && S.network.online && !viaAp() ? S.network.ip : location.hostname};
     $("wGo").disabled = true;
     say("wMsg", "Testing \"" + ssid + "\". The light will be away for up to " + Math.round(wifiWait.limit / 1000 + 5) + " s…", true);
   } catch (err) { say("wMsg", err.message, true); }
@@ -701,14 +808,18 @@ async function wifiCheck() {
     if (t.state === "pending" || t.state === "testing") return;
     if (Date.now() - wifiWait.since < 3000) return;   // reply from before the switch
     $("wGo").disabled = false;
-    if (t.state === "ok") say("wMsg", "Done: " + t.message + ".");
-    else if (t.state === "failed") say("wMsg", "Not changed: " + t.message + ".", true);
+    if (t.state === "ok" && wifiWait.ap) say("wMsg", "Done: " + t.message + ". Reconnect this device to " + wifiWait.ssid + " and open http://" + w.ip + "/ (note the address; the setup network closes in about two minutes).", true);
+    else if (t.state === "ok") say("wMsg", "Done: " + t.message + ".");
+    else if (t.state === "failed") say("wMsg", "Not changed: " + t.message + "." + (wifiWait.ap ? " The setup network stays open: check the password and try again." : ""), true);
     wifiWait = null;
   } catch (e) { /* still away */ }
 }
 function wifiLost() {
   const away = Date.now() - wifiWait.since;
-  if (away > wifiWait.limit + 30000) {
+  if (wifiWait.ap && away > wifiWait.limit + 30000) {
+    $("wGo").disabled = false;
+    say("wMsg", "Lost contact with the light. If this device has left its setup network, rejoin it to see the result. If the light joined \"" + wifiWait.ssid + "\" the setup network has closed: connect to \"" + wifiWait.ssid + "\" and look for \"terrarium-light\" in your router's device list.", true);
+  } else if (away > wifiWait.limit + 30000) {
     $("wGo").disabled = false;
     say("wMsg", "The light hasn't come back at " + wifiWait.ip + ". If it joined \"" + wifiWait.ssid + "\" it has a new address: look for \"terrarium-light\" in your router's device list, or connect this device to that network and try http://terrarium-light/.", true);
   } else say("wMsg", "Testing \"" + wifiWait.ssid + "\"… reconnecting in about " + Math.max(1, Math.round((wifiWait.limit + 5000 - away) / 1000)) + " s.", true);
@@ -863,16 +974,16 @@ poll();
 function renderLimits(t) {
   if (t.shutdown_c == null) return;
   const f = v => Math.round(v) + " °C";
-  $("sLimits").firstChild.textContent = "dims from " + f(t.derate_start_c) + " (to ×" + t.derate_min.toFixed(2) + " at " +
-    f(t.derate_end_c) + "), off at " + f(t.shutdown_c) + " until " + f(t.release_c) + ". Parts rated " + f(t.parts_max_c) + ".";
+  $("sLimits").firstChild.textContent = "dims from " + f(t.derate_start_c) +
+    ", off at " + f(t.shutdown_c) + " until " + f(t.release_c) + ". Parts rated " + f(t.parts_max_c) + ".";
   const lo = 20, hi = 90, W = 320, x = v => (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo) * W;
-  const tick = (v, lbl) => `<line x1="${x(v)}" y1="4" x2="${x(v)}" y2="20" stroke="var(--ink)" stroke-width="1"/>` +
-    `<text x="${x(v)}" y="32" font-size="9" text-anchor="middle" fill="var(--muted)">${lbl}</text>`;
+  const tick = (v, lbl, anchor) => `<line x1="${x(v)}" y1="4" x2="${x(v)}" y2="20" stroke="var(--ink)" stroke-width="1"/>` +
+    `<text x="${x(v)}" y="32" font-size="9" text-anchor="${anchor || "middle"}" fill="var(--muted)">${lbl}</text>`;
   let svg = `<svg viewBox="0 -2 ${W} 36" role="img" aria-label="Board temperature ${t.ntc_fault ? "unknown" : f(t.board_c)} against limits">` +
     `<rect x="0" y="8" width="${W}" height="8" fill="var(--night)"/>` +
     `<rect x="${x(t.derate_start_c)}" y="8" width="${x(t.shutdown_c) - x(t.derate_start_c)}" height="8" fill="var(--clay)" opacity=".35"/>` +
     `<rect x="${x(t.shutdown_c)}" y="8" width="${W - x(t.shutdown_c)}" height="8" fill="var(--clay)" opacity=".75"/>` +
-    tick(t.derate_start_c, f(t.derate_start_c)) + tick(t.shutdown_c, f(t.shutdown_c)) + tick(t.parts_max_c, f(t.parts_max_c));
+    tick(t.derate_start_c, f(t.derate_start_c)) + tick(t.shutdown_c, f(t.shutdown_c), "end") + tick(t.parts_max_c, f(t.parts_max_c), "start");
   if (!t.ntc_fault) svg += `<path d="M${x(t.board_c) - 5} 0 L${x(t.board_c) + 5} 0 L${x(t.board_c)} 7 Z" fill="var(--fern)"/>`;
   $("tBar").innerHTML = svg + `</svg>`;
 }

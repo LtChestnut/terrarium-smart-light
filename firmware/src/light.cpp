@@ -182,10 +182,9 @@ struct Fx {
   float flyRise[NUM_PIXELS] = {}, flyHold[NUM_PIXELS] = {}, flyFall[NUM_PIXELS] = {}, flyPeak[NUM_PIXELS] = {};
 };
 
-// Linear 0..1 RGB targets for the ring at perceptual level `pctLevel` (0..100 on the ring scale).
+// Linear 0..1 RGB targets for the ring at perceptual level `pctLevel` (0..100).
 void renderRing(const Ring &r, float pctLevel, float t, float dt, Fx &fx, float out[][3]) {
   const float mul = kSpeedMul[clampv<uint8_t>(r.speed, 1, 5) - 1];
-  const float level = pctLevel * (RING_MAX_BRI / 100.0f);  // perceptual 0..RING_MAX_BRI
   for (int i = 0; i < NUM_PIXELS; ++i) {
     float m = 1.0f, hue = r.hue, sat = r.sat / 100.0f;
     switch (r.effect) {
@@ -234,7 +233,7 @@ void renderRing(const Ring &r, float pctLevel, float t, float dt, Fx &fx, float 
     }
     float cr, cg, cb;
     hueToRgb(hue, cr, cg, cb);
-    const float lin = curve(level * m);
+    const float lin = curve(pctLevel * m);
     out[i][0] = (1.0f - sat * (1.0f - cr)) * lin;
     out[i][1] = (1.0f - sat * (1.0f - cg)) * lin;
     out[i][2] = (1.0f - sat * (1.0f - cb)) * lin;

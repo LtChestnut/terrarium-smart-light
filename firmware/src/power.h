@@ -8,6 +8,7 @@
 
 #include <stdint.h>
 
+#include "config.h"
 #include "rgb.h"
 
 namespace power {
@@ -31,6 +32,11 @@ void begin();
 void update();
 Status status();
 const char *sourceName(Source s);
+
+// Board temperature history, oldest first, every TEMP_LOG_S since boot (the last hour), in 0.1 C.
+constexpr int16_t kTempNone = INT16_MIN;  // the NTC was faulty at this sample
+// Copies up to TEMP_LOG_N samples; returns the count. ageMs = age of the newest.
+int tempHistory(int16_t *out, uint32_t &ageMs);
 
 // In-place: white duty 0..1, pixels 0..255. Returns true if the frame was scaled.
 bool limit(float &white, rgb::Pixel *pixels, int n);

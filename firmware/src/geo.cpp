@@ -280,7 +280,7 @@ const char *posixFor(const char *iana) {
   return nullptr;
 }
 
-void begin(bool online) {
+void begin() {
   s_mu = xSemaphoreCreateMutex();
   char posix[64];
   {
@@ -293,13 +293,9 @@ void begin(bool online) {
                     s_info.tzName);
     }
   }
-  if (online) {
-    applyTz(posix);
-    esp_sntp_servermode_dhcp(true);  // accept DHCP option 42 (set before the first lease)
-    xTaskCreate(task, "geo", 6144, nullptr, 2, nullptr);
-  } else {
-    applyTz(posix);
-  }
+  applyTz(posix);
+  esp_sntp_servermode_dhcp(true);  // accept DHCP option 42 (set before the first lease)
+  xTaskCreate(task, "geo", 6144, nullptr, 2, nullptr);
 }
 
 Info info() {

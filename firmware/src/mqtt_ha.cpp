@@ -412,7 +412,7 @@ void task(void *) {
 
 const char *defaultBase() { return s_defBase; }
 
-void begin(bool online) {
+void begin() {
   s_mu = xSemaphoreCreateMutex();
   uint8_t mac[6];
   WiFi.macAddress(mac);
@@ -421,7 +421,7 @@ void begin(bool online) {
   snprintf(s_defBase, sizeof(s_defBase), "terrarium/%02x%02x%02x", mac[3], mac[4], mac[5]);
   load();
   strlcpy(s_status.state, "disabled", sizeof(s_status.state));
-  if (online) xTaskCreate(task, "mqtt", 8192, nullptr, 2, nullptr);
+  xTaskCreate(task, "mqtt", 8192, nullptr, 2, nullptr);
 }
 
 Settings settings() {

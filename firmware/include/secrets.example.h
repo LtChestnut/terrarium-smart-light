@@ -1,7 +1,8 @@
 // Copy to include/secrets.h (git-ignored) and fill in. Never commit secrets.h.
 #pragma once
 
-// 2.4 GHz Wi-Fi (the XIAO C6/S3 have no 5 GHz radio).
+// 2.4 GHz Wi-Fi (the XIAO C6/S3 have no 5 GHz radio). Optional: leave the placeholders and pick
+// the network from the portal over the setup access point (README, "Setup access point").
 #define WIFI_SSID "your-ssid"
 #define WIFI_PASSWORD "your-wifi-password"
 

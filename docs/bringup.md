@@ -101,7 +101,7 @@ Steady-state rise ΔT∞ at the NTC, above room, and the projection to 35 °C am
     - That brings the board-to-air resistance from ~20 K/W to ~6–7 K/W (heat basis). The worst case would then run at about 35 + 22 = 57 °C, without derating.
     - A metal terrarium lid in good contact does the same job.
 - **Enclosure:** a closed plastic enclosure typically raises the resistance 1.3–2×. That puts (c) at ~59–71 °C at 35 °C ambient, so it would derate. Vent it, or give the back a metal plate or lid contact.
-- **Recommended `config.h` thresholds (not applied):**
+- **Recommended `config.h` thresholds** (applied, then superseded on 2026-12-02 by the user's choice: linear from full at 70 °C to off at 80 °C, off until 70 °C, ring uncapped. By the same model, without a heatsink, the worst case at 35 °C settles at NTC ≈ 74 °C, factor ≈ 0.62, parts ≈ 84 °C):
   - The current `SHUTDOWN_C` 90 °C is above the 85 °C rating of the pixels, X5R caps and J1.
   - Proposed: `DERATE_START_C 55`, `DERATE_END_C 70`, `DERATE_MIN_FACTOR 0.25` (unchanged), `SHUTDOWN_C 75`, `SHUTDOWN_RELEASE_C 60`.
   - With these, the worst case at 35 °C settles at NTC ≈ 66 °C (factor ≈ 0.45), so the parts stay at ≈ 76 °C.
@@ -171,7 +171,7 @@ The heating runs were stopped before steady state:
 ### Still to do
 - Measure the NTC-to-part offset once: thermocouple or IR on LED6/LED17 (pixels), a white LED, U2, C2 and J1 at white 100 %. Then refine the +10 K allowance.
 - Run the intended level (60 % brightness) for 30 min with the main firmware and Wi-Fi on, to confirm (c).
-- Decide the `config.h` thresholds above.
+- ~~Decide the `config.h` thresholds above.~~ Decided 2026-12-02.
 - Decide whether plan section 6.2's "bolt to a plate above ~50 % white" should become "above ~65 %".
   - Plan 6.2's still-air estimate for full white (~60 °C) was ~14 K optimistic: this test extrapolates to 74 °C.
 

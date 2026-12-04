@@ -35,11 +35,8 @@
 
 // ---- RGB pixels (XL-5050RGBW-WS2812B-HM, plan 4.3) -----------------------------------------
 #define NUM_PIXELS 6
-// The ring's 100 % is this perceptual level (~33 % of the pixels' full current at 60): the
-// ring at full drive adds ~13 K to the board (thermal test, docs/bringup.md).
-#ifndef RING_MAX_BRI
-#define RING_MAX_BRI 60
-#endif
+// The ring's 100 % is full drive. All channels at full add ~13 K to the board (thermal test,
+// docs/bringup.md); the NTC derating below dims the ring together with the white.
 
 // ---- Colour temperature emulation -----------------------------------------------------------
 // The white string has a fixed CCT. Requests away from WHITE_NATIVE_K keep the white at full
@@ -77,14 +74,18 @@
 #define NTC_R_FIXED 10000.0f       // R4, 3V3 -> NTC node (high side)
 #define NTC_R25 10000.0f           // RT1 FH CMFB103J3950HANT, NTC node -> GND
 #define NTC_BETA 3950.0f
-#define DERATE_START_C 55.0f       // full output below this board temperature (NTC)
-#define DERATE_END_C 70.0f         // DERATE_MIN_FACTOR at and above this
-#define DERATE_MIN_FACTOR 0.25f
-#define SHUTDOWN_C 75.0f           // LEDs off ... (the pixels, X5R caps, J1 and ESP32-C6 are rated 85 °C;
-                                   // parts run ~10 K above the NTC: docs/bringup.md session 3)
-#define SHUTDOWN_RELEASE_C 60.0f   // ... until the board cools to here
-#define NTC_FAULT_FACTOR 0.5f
-#define THERMAL_PARTS_MAX_C 85     // rating of the hottest-limited parts (shown in the portal only)      // thermistor open/short: run at half power
+// White and ring alike: full output up to DERATE_START_C, then linear down to zero at SHUTDOWN_C.
+// The pixels, X5R caps, J1 and ESP32-C6 are rated 85 °C and the hottest parts are assumed to run
+// ~10 K above the NTC (docs/bringup.md session 3), so they can pass 85 °C before the LEDs are off.
+#define DERATE_START_C 70.0f       // full output up to this board temperature (NTC)
+#define SHUTDOWN_C 80.0f           // LEDs off and latched ...
+#define SHUTDOWN_RELEASE_C 70.0f   // ... until the board cools to here
+#define NTC_FAULT_FACTOR 0.5f      // thermistor open/short: run at half power
+#define THERMAL_PARTS_MAX_C 85     // rating of the hottest-limited parts (shown in the portal only)
+
+// Board temperature history for the portal's graph: one hour, kept in RAM.
+#define TEMP_LOG_S 15
+#define TEMP_LOG_N 241             // 240 intervals of 15 s
 
 // ---- First-boot state (before anything is saved in NVS) --------------------------------------
 #define DEFAULT_BRIGHTNESS 75      // plan section 5: the DURIS string runs at ~60-100 %
@@ -112,7 +113,18 @@
 
 // ---- Wi-Fi (src/net.*) -------------------------------------------------------------------------
 #define WIFI_TEST_S 25             // how long a new network from the portal gets before falling back
-#define WIFI_ROTATE_S 120          // offline this long: try the next stored credentials
+#define WIFI_AP_AFTER_S 30         // offline this long (at boot or later): open the setup access point
+#define WIFI_AP_RETRY_S 60         // while it's up with nobody on it: try the next stored network this often
+#define WIFI_AP_LINGER_S 120       // online again with someone on it: keep it up this long (new address)
+#ifndef WIFI_AP_SSID_PREFIX
+#define WIFI_AP_SSID_PREFIX "Terrarium-Light"  // + "-XXXX", the last two MAC bytes
+#endif
+// Setup network address: not the ESP32 default 192.168.4.1, which clashes with home networks that
+// use 192.168.4.x (the light's own does) while the station is also up.
+#define WIFI_AP_IP 192, 168, 71, 1
+#ifndef WIFI_AP_PASSWORD
+#define WIFI_AP_PASSWORD "terrarium"           // 8-63 characters (WPA2)
+#endif
 
 // ---- OTA (src/ota.*) -------------------------------------------------------------------------
 #define OTA_ESPOTA_PORT 3232       // ArduinoOTA (espota.py) UDP port on the light

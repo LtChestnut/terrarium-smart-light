@@ -1,6 +1,7 @@
 #include "net.h"
 
 #include <Arduino.h>
+#include <DNSServer.h>
 #include <Preferences.h>
 #include <WiFi.h>
 #include <string.h>
@@ -29,6 +30,9 @@ Cred s_test;
 uint32_t s_testDoneMs = 0;
 std::atomic<uint8_t> s_lastReason{0};
 std::atomic<bool> s_gotIp{false};
+std::atomic<bool> s_ap{false};
+char s_apSsid[33] = {};  // set once in begin()
+DNSServer s_dns;         // captive portal: every name resolves to the access point (AsyncUDP)
 
 struct Lock {
   Lock() { xSemaphoreTake(s_mu, portMAX_DELAY); }
@@ -95,6 +99,38 @@ void connectTo(const char *ssid, const char *pass) {
   Serial.printf("[net] connecting to \"%s\"\n", ssid);
 }
 
+// Station idle: no connection attempts, so the access point stays on its channel. (Connecting
+// scans every channel, which the phones on the access point notice.)
+void staIdle() {
+  WiFi.setAutoReconnect(false);
+  WiFi.disconnect(false, false);
+  s_gotIp = false;
+}
+
+void startAp() {
+  staIdle();
+  if (!WiFi.softAP(s_apSsid, WIFI_AP_PASSWORD)) {
+    Serial.println("[net] can't start the setup access point");
+    return;
+  }
+  const IPAddress apIp(WIFI_AP_IP);
+  WiFi.softAPConfig(apIp, apIp, IPAddress(255, 255, 255, 0));
+  s_dns.setErrorReplyCode(DNSReplyCode::NoError);
+  s_dns.start(53, "*", WiFi.softAPIP());
+  WiFi.scanNetworks(true);  // so the portal's network list is ready
+  s_ap = true;
+  Serial.printf("[net] setup access point \"%s\" (password \"%s\") at http://%s/\n", s_apSsid, WIFI_AP_PASSWORD,
+                WiFi.softAPIP().toString().c_str());
+}
+
+void stopAp() {
+  s_ap = false;
+  s_dns.stop();
+  WiFi.softAPdisconnect(true);  // back to station only
+  WiFi.setAutoReconnect(true);
+  Serial.println("[net] setup access point closed");
+}
+
 const char *reasonText(uint8_t r) {
   switch (r) {
     case 0: return "no answer";
@@ -104,20 +140,42 @@ const char *reasonText(uint8_t r) {
     case WIFI_REASON_HANDSHAKE_TIMEOUT:
     case WIFI_REASON_AUTH_EXPIRE: return "wrong password?";
     case WIFI_REASON_ASSOC_FAIL: return "association failed";
-    default: return WiFi.disconnectReasonName(static_cast<wifi_err_reason_t>(r));
+    case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
+    case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD: return "security mismatch (password missing?)";
+    default: {
+      const char *name = WiFi.disconnectReasonName(static_cast<wifi_err_reason_t>(r));
+      if (name && *name) return name;
+      static char num[16];  // only the net task formats messages
+      snprintf(num, sizeof(num), "reason %u", r);
+      return num;
+    }
   }
 }
 
+bool due(uint32_t now, uint32_t at) { return static_cast<int32_t>(now - at) >= 0; }
+
 void task(void *) {
-  uint32_t lastOkMs = millis();
+  uint32_t lastOkMs = millis();  // station mode: last time we were online
   uint32_t testStartMs = 0;
+  uint32_t retryAtMs = 0;        // access point: next try at the stored networks
+  uint32_t attemptStartMs = 0;   // access point: a try is running (0 = none)
+  uint32_t holdApUntilMs = 0;    // access point: online, but keep it up until then (0 = no hold)
+  bool upSeen = false;           // access point: the station's connection has been handled
+  bool noCreds;
+  {
+    Lock l;
+    noCreds = !s_numCands;
+  }
+  if (noCreds) startAp();
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(250));
     const uint32_t now = millis();
     Test t;
+    int numCands;
     {
       Lock l;
       t = s_st.test;
+      numCands = s_numCands;
     }
     if (t == Test::Pending) {
       // Give the HTTP reply time to leave before the network goes away.
@@ -129,6 +187,7 @@ void task(void *) {
         s_st.test = Test::Testing;
       }
       Serial.printf("[net] testing \"%s\" for up to %d s\n", c.ssid, WIFI_TEST_S);
+      attemptStartMs = 0;
       connectTo(c.ssid, c.pass);
       testStartMs = millis();
       continue;
@@ -136,7 +195,7 @@ void task(void *) {
     if (t == Test::Testing) {
       if (WiFi.status() == WL_CONNECTED && s_gotIp) {
         Lock l;
-        s_previous = s_cands[s_active];  // the network we came from
+        if (s_numCands) s_previous = s_cands[s_active];  // the network we came from
         s_saved = s_test;
         saveNvs();
         buildCands();
@@ -146,39 +205,92 @@ void task(void *) {
                  WiFi.localIP().toString().c_str());
         s_testDoneMs = now;
         lastOkMs = now;
+        // The portal is on the access point: keep it up so the page can show the new address.
+        if (s_ap) holdApUntilMs = (now + WIFI_AP_LINGER_S * 1000UL) | 1;
+        upSeen = false;
         Serial.printf("[net] new network saved: %s\n", s_st.testMessage);
       } else if (now - testStartMs > WIFI_TEST_S * 1000UL) {
         Cred back;
         {
           Lock l;
           s_st.test = Test::Failed;
-          snprintf(s_st.testMessage, sizeof(s_st.testMessage), "could not join \"%s\" (%s); kept \"%s\"",
-                   s_test.ssid, reasonText(s_lastReason), s_cands[s_active].ssid);
+          if (s_ap || !numCands) {
+            snprintf(s_st.testMessage, sizeof(s_st.testMessage), "could not join \"%s\" (%s)", s_test.ssid,
+                     reasonText(s_lastReason));
+          } else {
+            snprintf(s_st.testMessage, sizeof(s_st.testMessage), "could not join \"%s\" (%s); kept \"%s\"",
+                     s_test.ssid, reasonText(s_lastReason), s_cands[s_active].ssid);
+            back = s_cands[s_active];
+          }
           s_testDoneMs = now;
-          back = s_cands[s_active];
         }
         Serial.printf("[net] test failed: %s\n", s_st.testMessage);
-        connectTo(back.ssid, back.pass);
+        if (back.ssid[0]) {
+          connectTo(back.ssid, back.pass);  // the access point opens if this fails too
+        } else {
+          staIdle();
+          retryAtMs = now + WIFI_AP_RETRY_S * 1000UL;
+        }
         lastOkMs = now;
       }
       continue;
     }
-    if (WiFi.status() == WL_CONNECTED) {
-      lastOkMs = now;
-    } else if (now - lastOkMs > WIFI_ROTATE_S * 1000UL) {
+
+    const bool up = WiFi.status() == WL_CONNECTED && s_gotIp;
+    if (!s_ap) {
+      if (up) {
+        lastOkMs = now;
+      } else if (now - lastOkMs > WIFI_AP_AFTER_S * 1000UL) {
+        Serial.printf("[net] offline for %d s\n", WIFI_AP_AFTER_S);
+        startAp();
+        retryAtMs = now + WIFI_AP_RETRY_S * 1000UL;
+        attemptStartMs = 0;
+        holdApUntilMs = 0;
+        upSeen = false;
+      }
+      continue;
+    }
+
+    // Setup access point up.
+    const uint8_t clients = WiFi.softAPgetStationNum();
+    if (up) {
+      attemptStartMs = 0;
+      if (!upSeen) {
+        upSeen = true;
+        // Someone is on the access point: give them time to read the new address.
+        if (!holdApUntilMs && clients) holdApUntilMs = (now + WIFI_AP_LINGER_S * 1000UL) | 1;
+      }
+      if (!holdApUntilMs || due(now, holdApUntilMs)) {
+        stopAp();
+        holdApUntilMs = 0;
+        upSeen = false;
+        lastOkMs = now;
+      }
+      continue;
+    }
+    upSeen = false;
+    holdApUntilMs = 0;
+    if (attemptStartMs) {
+      if (clients || now - attemptStartMs > WIFI_TEST_S * 1000UL) {
+        Serial.printf("[net] %s\n", clients ? "a device joined the access point: try stopped" : "no luck");
+        staIdle();
+        attemptStartMs = 0;
+        retryAtMs = now + WIFI_AP_RETRY_S * 1000UL;
+        Lock l;
+        if (s_numCands) s_active = (s_active + 1) % s_numCands;  // next time, the next network
+      }
+      continue;
+    }
+    if (!clients && numCands && due(now, retryAtMs)) {
       Cred c;
       {
         Lock l;
-        if (s_numCands < 2) {
-          lastOkMs = now;  // nothing to rotate to; auto-reconnect keeps trying
-          continue;
-        }
-        s_active = (s_active + 1) % s_numCands;
+        if (s_active >= s_numCands) s_active = 0;
         c = s_cands[s_active];
       }
-      Serial.printf("[net] offline for %d s, trying the %s credentials\n", WIFI_ROTATE_S, c.source);
+      Serial.printf("[net] access point idle: trying the %s network\n", c.source);
       connectTo(c.ssid, c.pass);
-      lastOkMs = now;
+      attemptStartMs = now;
     }
   }
 }
@@ -188,15 +300,29 @@ void task(void *) {
 bool begin() {
   s_mu = xSemaphoreCreateMutex();
   loadNvs();
+  WiFi.persistent(false);
+  WiFi.mode(WIFI_STA);
+  {
+    uint8_t mac[6];
+    WiFi.macAddress(mac);
+    snprintf(s_apSsid, sizeof(s_apSsid), "%s-%02X%02X", WIFI_AP_SSID_PREFIX, mac[4], mac[5]);
+  }
   Cred first;
   {
     Lock l;
     buildCands();
-    if (!s_numCands) {
-      Serial.println("[net] no Wi-Fi credentials (secrets.h placeholders, nothing saved); Wi-Fi disabled");
-      return false;
-    }
-    first = s_cands[0];
+#ifdef NET_TEST_FAKE_CREDS
+    // Test-only (never in a normal build): boot with one network that doesn't exist, so the
+    // setup access point opens after WIFI_AP_AFTER_S. A network joined from the portal replaces it.
+    Serial.println("[test] NET_TEST_FAKE_CREDS: stored networks ignored this boot");
+    s_numCands = 1;
+    s_cands[0] = Cred{};
+    strlcpy(s_cands[0].ssid, "terrarium-no-such-network", sizeof(s_cands[0].ssid));
+    strlcpy(s_cands[0].pass, "not-a-password", sizeof(s_cands[0].pass));
+    s_cands[0].source = "test";
+#endif
+    strlcpy(s_st.apSsid, s_apSsid, sizeof(s_st.apSsid));
+    if (s_numCands) first = s_cands[0];
   }
   WiFi.onEvent([](WiFiEvent_t event, WiFiEventInfo_t info) {
     switch (event) {
@@ -210,15 +336,15 @@ bool begin() {
         s_lastReason = info.wifi_sta_disconnected.reason;
         Serial.printf("[net] disconnected, reason %u\n", info.wifi_sta_disconnected.reason);
         break;
+      case ARDUINO_EVENT_WIFI_AP_STACONNECTED:
+        Serial.println("[net] a device joined the access point");
+        break;
       default:
         break;
     }
   });
-  WiFi.persistent(false);
-  WiFi.mode(WIFI_STA);
   WiFi.setHostname(DEVICE_HOSTNAME);
   WiFi.setSleep(false);  // modem sleep adds 100+ ms to every request from the knob
-  WiFi.setAutoReconnect(true);
 #ifdef LIGHT_IP
   {
     IPAddress ip, gw, mask, dns;
@@ -229,24 +355,33 @@ bool begin() {
     WiFi.config(ip, gw, mask, dns);
   }
 #endif
-  WiFi.begin(first.ssid, first.pass);
-  Serial.printf("[net] connecting to \"%s\" (%s)\n", first.ssid, first.source);
+  if (first.ssid[0]) {
+    WiFi.setAutoReconnect(true);
+    WiFi.begin(first.ssid, first.pass);
+    Serial.printf("[net] connecting to \"%s\" (%s); setup access point after %d s offline\n", first.ssid,
+                  first.source, WIFI_AP_AFTER_S);
+  } else {
+    Serial.println("[net] no Wi-Fi credentials (secrets.h placeholders, nothing saved)");
+  }
   xTaskCreate(task, "net", 4096, nullptr, 2, nullptr);
-  return true;
+  return first.ssid[0] != '\0';
 }
 
 bool online() { return WiFi.status() == WL_CONNECTED; }
+bool apActive() { return s_ap; }
 
 Status status() {
   Status st;
   {
     Lock l;
     st = s_st;
-    st.source = s_cands[s_active].source;
+    st.source = s_numCands ? s_cands[s_active].source : "";
     if (st.test == Test::Ok || st.test == Test::Failed) st.testAgoS = (millis() - s_testDoneMs) / 1000;
   }
   st.online = online();
   if (st.online) strlcpy(st.ssid, WiFi.SSID().c_str(), sizeof(st.ssid));
+  st.apActive = s_ap;
+  if (st.apActive) st.apClients = WiFi.softAPgetStationNum();
   return st;
 }
 

@@ -13,8 +13,9 @@
 namespace schedule {
 namespace {
 
-constexpr uint8_t kBlobVersion = 2;  // 1: no ring fields (6 bytes per point)
-constexpr int kPointBytes = 11;
+constexpr uint8_t kBlobVersion = 3;  // 1: no ring fields (6 bytes per point), 2: no days (11)
+constexpr int kPointBytes = 12;
+const char *const kDaysName[] = {"all", "sun-thu", "fri-sat"};  // indexed by Days
 
 SemaphoreHandle_t s_mu = nullptr;
 Program s_prog;
@@ -35,31 +36,36 @@ struct PresetDef {
 
 // NZ native mosses and ferns (docs/research/light-profile.md). Every preset peaks at <= 60 %
 // brightness (~36 % duty), the no-heatsink thermal ceiling from bring-up (docs/bringup.md).
-// Evenings follow the user's routine: 15 % from 21:00, off at 22:30 (bed). All points are the
-// native 3000 K: a CCT away from native takes over the ring (the tint), and the ring is the user's.
-constexpr int16_t kEve = 21 * 60, kBed = 22 * 60 + 30;
+// Evenings follow the user's routine: 15 % from 21:00, off at 22:15 (Sunday-Thursday) or 23:30
+// (Friday and Saturday). All points are the native 3000 K: a CCT away from native takes over the ring (the tint), and the ring is the user's.
+constexpr int16_t kEve = 21 * 60, kBed = 22 * 60 + 15, kBedWe = 23 * 60 + 30;
+constexpr Days kWk = Days::SunThu, kWe = Days::FriSat;
 const PresetDef kPresets[] = {
     // Default: one compromise for a mixed planting. Hungry ferns (Blechnum) under the centre,
     // filmy ferns and mosses at the edge.
-    {{"mixed", "Mixed ferns and mosses (60 %, evening 15 %, off 22:30)"},
-     6,
+    {{"mixed", "Mixed ferns and mosses (60 %, evening 15 %, off 22:15, Fri/Sat 23:30)"},
+     8,
      {{C, 8 * 60, 0, 3000}, {C, 9 * 60, 60, 3000}, {C, kEve - 30, 60, 3000}, {C, kEve, 15, 3000},
-      {C, kBed, 15, 3000}, {C, kBed + 1, 0, 3000}}},
+      {C, kBed, 15, 3000, kWk}, {C, kBed + 1, 0, 3000, kWk},
+      {C, kBedWe, 15, 3000, kWe}, {C, kBedWe + 1, 0, 3000, kWe}}},
     // If filmy ferns or mosses bleach or brown.
-    {{"shade", "Shade: filmy ferns and mosses (45 %, evening 15 %, off 22:30)"},
-     6,
+    {{"shade", "Shade: filmy ferns and mosses (45 %, evening 15 %, off 22:15, Fri/Sat 23:30)"},
+     8,
      {{C, 8 * 60, 0, 3000}, {C, 9 * 60, 45, 3000}, {C, kEve - 30, 45, 3000}, {C, kEve, 15, 3000},
-      {C, kBed, 15, 3000}, {C, kBed + 1, 0, 3000}}},
+      {C, kBed, 15, 3000, kWk}, {C, kBed + 1, 0, 3000, kWk},
+      {C, kBedWe, 15, 3000, kWe}, {C, kBedWe + 1, 0, 3000, kWe}}},
     // If the hungrier ferns stretch: an earlier start at the same peak, so no extra heat.
-    {{"longday", "Long day: hungrier ferns (from 07:00, 60 %, off 22:30)"},
-     6,
+    {{"longday", "Long day: hungrier ferns (from 07:00, 60 %, off 22:15, Fri/Sat 23:30)"},
+     8,
      {{C, 7 * 60, 0, 3000}, {C, 8 * 60, 60, 3000}, {C, kEve - 30, 60, 3000}, {C, kEve, 15, 3000},
-      {C, kBed, 15, 3000}, {C, kBed + 1, 0, 3000}}},
+      {C, kBed, 15, 3000, kWk}, {C, kBed + 1, 0, 3000, kWk},
+      {C, kBedWe, 15, 3000, kWe}, {C, kBedWe + 1, 0, 3000, kWe}}},
     // Daytime follows local sunrise and sunset; after sunset it holds 15 % until bedtime.
-    {{"seasonal", "Seasonal: follows the sun, 15 % after sunset, off 22:30"},
-     6,
+    {{"seasonal", "Seasonal: follows the sun, 15 % after sunset, off 22:15, Fri/Sat 23:30"},
+     8,
      {{R, 30, 0, 3000}, {R, 90, 60, 3000}, {S, -90, 60, 3000}, {S, -30, 15, 3000},
-      {C, kBed, 15, 3000}, {C, kBed + 1, 0, 3000}}},
+      {C, kBed, 15, 3000, kWk}, {C, kBed + 1, 0, 3000, kWk},
+      {C, kBedWe, 15, 3000, kWe}, {C, kBedWe + 1, 0, 3000, kWe}}},
 };
 constexpr size_t kNumPresets = sizeof(kPresets) / sizeof(kPresets[0]);
 
@@ -73,13 +79,14 @@ Program fromPreset(const PresetDef &d) {
 }
 
 bool samePoint(const Point &a, const Point &b) {
-  return a.anchor == b.anchor && a.minutes == b.minutes && a.brightness == b.brightness && a.ct == b.ct &&
+  return a.days == b.days && a.anchor == b.anchor && a.minutes == b.minutes && a.brightness == b.brightness && a.ct == b.ct &&
          a.ringBri == b.ringBri &&
          (a.ringBri < 0 || (a.ringHue == b.ringHue && a.ringSat == b.ringSat && a.ringEffect == b.ringEffect));
 }
 
 // NVS blob: version, count, then per point: anchor, minutes LE, brightness, ct LE (version 1
-// stops here), ring brightness (int8), ring hue LE, ring saturation, ring effect.
+// stops here), ring brightness (int8), ring hue LE, ring saturation, ring effect
+// (version 2 stops here), days.
 void save(const Program &p) {
   uint8_t buf[2 + SCHEDULE_MAX_POINTS * kPointBytes];
   buf[0] = kBlobVersion;
@@ -98,6 +105,7 @@ void save(const Program &p) {
     b[8] = p.pts[i].ringHue >> 8;
     b[9] = p.pts[i].ringSat;
     b[10] = p.pts[i].ringEffect;
+    b[11] = uint8_t(p.pts[i].days);
   }
   Preferences pr;
   if (!pr.begin("sched", false)) return;
@@ -115,8 +123,8 @@ bool load(Program &p) {
   }
   const size_t len = pr.getBytes("prog", buf, sizeof(buf));
   pr.end();
-  if (len < 2 || (buf[0] != 1 && buf[0] != kBlobVersion) || buf[1] > SCHEDULE_MAX_POINTS) return false;
-  const unsigned size = buf[0] == 1 ? 6 : kPointBytes;
+  if (len < 2 || buf[0] < 1 || buf[0] > kBlobVersion || buf[1] > SCHEDULE_MAX_POINTS) return false;
+  const unsigned size = buf[0] == 1 ? 6 : buf[0] == 2 ? 11 : kPointBytes;
   if (len != 2u + buf[1] * size) return false;
   p = Program{};
   p.n = buf[1];
@@ -126,7 +134,8 @@ bool load(Program &p) {
     p.pts[i].minutes = static_cast<int16_t>(b[1] | (b[2] << 8));
     p.pts[i].brightness = b[3];
     p.pts[i].ct = b[4] | (b[5] << 8);
-    if (size == kPointBytes) {
+    if (size >= 12) p.pts[i].days = Days(b[11] <= 2 ? b[11] : 0);
+    if (size >= 11) {
       p.pts[i].ringBri = static_cast<int8_t>(b[6]);
       p.pts[i].ringHue = b[7] | (b[8] << 8);
       p.pts[i].ringSat = b[9];
@@ -192,27 +201,38 @@ struct Value {
   float bri = 0;
   float ct = WHITE_NATIVE_K;
   int prev = -1, next = -1;  // indices into the resolved list
+  int nextAbs = 0;           // next's minute counted from today's midnight
 };
 
-Value evaluate(const Resolved *r, int n, float m) {
+bool onDay(Days d, int wday) {  // wday: 0 = Sunday
+  return d == Days::All || (d == Days::FriSat) == (wday == 5 || wday == 6);
+}
+
+// Value at minute m of a day with weekday wday. Looks a week either way, so every point's
+// previous and next occurrence is found whichever days it applies to.
+Value evaluate(const Resolved *r, int n, float m, int wday, const Program &p) {
   Value v;
-  if (n == 0) return v;
-  // prev = the last point at or before m (wrapping to the day's last point before the first).
-  int prev = n - 1;
-  for (int i = 0; i < n; ++i) {
-    if (r[i].min <= m) prev = i;
-    else break;
+  int prevAbs = 0;
+  for (int d = -7; d <= 7; ++d) {
+    for (int i = 0; i < n; ++i) {
+      if (!onDay(p.pts[r[i].idx].days, (wday + d + 7) % 7)) continue;
+      const int at = r[i].min + d * 1440;
+      if (at <= m) {
+        if (v.prev < 0 || at >= prevAbs) {
+          v.prev = i;
+          prevAbs = at;
+        }
+      } else if (v.next < 0 || at < v.nextAbs) {
+        v.next = i;
+        v.nextAbs = at;
+      }
+    }
   }
-  const int next = (prev + 1) % n;
-  v.prev = prev;
-  v.next = next;
-  float span = r[next].min - r[prev].min;
-  if (span <= 0) span += 1440;
-  float t = m - r[prev].min;
-  if (t < 0) t += 1440;
-  const float f = n == 1 ? 0.0f : t / span;
-  v.bri = r[prev].bri + (r[next].bri - r[prev].bri) * f;
-  v.ct = r[prev].ct + (r[next].ct - r[prev].ct) * f;
+  if (v.prev < 0 || v.next < 0) return v;
+  const Resolved &a = r[v.prev], &b = r[v.next];
+  const float f = (m - prevAbs) / (v.nextAbs - prevAbs);
+  v.bri = a.bri + (b.bri - a.bri) * f;
+  v.ct = a.ct + (b.ct - a.ct) * f;
   return v;
 }
 
@@ -253,10 +273,11 @@ void compute(Status &st, const Program &prog) {
 
   Resolved r[SCHEDULE_MAX_POINTS];
   const int n = resolve(prog, rise, set, r);
-  const Value v = evaluate(r, n, nowMin);
+  const int wday = s.timeValid ? tm.tm_wday : 2;  // no clock: assume a weeknight
+  const Value v = evaluate(r, n, nowMin, wday, prog);
   s.brightness = v.bri;
   s.ct = static_cast<uint16_t>(v.ct + 0.5f);
-  if (n > 0) {
+  if (v.prev >= 0 && v.next >= 0) {
     s.segFrom = r[v.prev].idx;
     s.segTo = r[v.next].idx;
     s.nextMin = r[v.next].min;
@@ -264,13 +285,13 @@ void compute(Status &st, const Program &prog) {
     s.nextCt = r[v.next].ct;
   }
   for (int i = 0; i < kCurvePoints; ++i) {
-    s.curve[i] = static_cast<uint8_t>(evaluate(r, n, i * 30.0f).bri + 0.5f);
+    s.curve[i] = static_cast<uint8_t>(evaluate(r, n, i * 30.0f, wday, prog).bri + 0.5f);
   }
 
   Resolved rr[SCHEDULE_MAX_POINTS];
   const int nr = resolve(prog, rise, set, rr, true);
-  if (nr > 0) {
-    const Value rv = evaluate(rr, nr, nowMin);
+  const Value rv = evaluate(rr, nr, nowMin, wday, prog);
+  if (rv.prev >= 0) {
     const Point &from = prog.pts[rr[rv.prev].idx];  // colour and effect hold from the earlier point
     s.ringActive = true;
     s.ringBri = rv.bri;
@@ -283,7 +304,7 @@ void compute(Status &st, const Program &prog) {
     const time_t midnight = utc - (tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec);
     if (s.sunrise >= 0) s.sunriseAt = midnight + s.sunrise * 60;
     if (s.sunset >= 0) s.sunsetAt = midnight + s.sunset * 60;
-    if (s.nextMin >= 0) s.nextAt = midnight + s.nextMin * 60 + (s.nextMin <= s.now ? 86400 : 0);
+    if (s.nextMin >= 0) s.nextAt = midnight + v.nextAbs * 60;
   }
   st = s;
 }
@@ -394,6 +415,7 @@ void toJson(const Program &p, JsonArray out) {
     o["minutes"] = p.pts[i].minutes;
     o["brightness"] = p.pts[i].brightness;
     o["ct"] = p.pts[i].ct;
+    o["days"] = kDaysName[uint8_t(p.pts[i].days)];
     if (p.pts[i].ringBri >= 0) {
       JsonObject r = o["ring"].to<JsonObject>();
       r["bri"] = p.pts[i].ringBri;
@@ -429,6 +451,16 @@ bool fromJson(JsonArrayConst in, Program &out, char *err, size_t errLen) {
     q.minutes = m;
     q.brightness = b;
     q.ct = k;
+    if (!o["days"].isNull()) {
+      const char *ds = o["days"] | "";
+      int di = 0;
+      while (di < 3 && strcmp(ds, kDaysName[di])) ++di;
+      if (di == 3) {
+        snprintf(err, errLen, "point %d: days must be all, sun-thu or fri-sat", out.n + 1);
+        return false;
+      }
+      q.days = Days(di);
+    }
     JsonObjectConst r = o["ring"];
     if (!r.isNull()) {
       light::Effect fx = light::Effect::Solid;

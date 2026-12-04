@@ -32,7 +32,7 @@ void printStatus() {
                 st.ring.bri, light::effectName(st.ring.effect), ss.brightness, power::sourceName(ps.source), ps.ccMv,
                 ps.budgetMa, ps.lastEstimateMa, ps.limited ? " LIMITED" : "", ps.boardC, ps.ntcFault ? " NTC-FAULT" : "",
                 ps.overTemp ? " OVERTEMP" : "", ps.thermalFactor, clock,
-                net::online() ? WiFi.localIP().toString().c_str() : "offline");
+                net::online() ? WiFi.localIP().toString().c_str() : net::apActive() ? "setup access point" : "offline");
 }
 
 }  // namespace
@@ -43,12 +43,12 @@ void setup() {
   Serial.printf("\n[boot] Terrarium Smart Light v%s (%s)\n", FW_VERSION, ESP.getChipModel());
 
   light::begin();  // outputs first: restores the last mode and state
-  const bool online = net::begin();
-  ota::begin();        // validates a freshly updated image (or rolls it back); espota once online
-  geo::begin(online);  // time zone from the NVS cache; NTP + IP geolocation once online
-  schedule::begin();   // the 1 Hz scheduler (drives the light in Auto)
-  mqtt_ha::begin(online);
-  if (online) web::begin();  // port 80: KLAP + portal + REST API
+  net::begin();       // station; setup access point if there's no network within WIFI_AP_AFTER_S
+  ota::begin();       // validates a freshly updated image (or rolls it back); espota once online
+  geo::begin();       // time zone from the NVS cache; NTP + IP geolocation once online
+  schedule::begin();  // the 1 Hz scheduler (drives the light in Auto)
+  mqtt_ha::begin();
+  web::begin();       // port 80: KLAP + portal + REST API (on the access point too)
 }
 
 void loop() {

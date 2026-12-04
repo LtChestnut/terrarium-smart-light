@@ -4,7 +4,7 @@
 // White: on/off, brightness (perceptual, gamma GAMMA) and a colour temperature. The string is
 // fixed at WHITE_NATIVE_K, so a CCT away from it is emulated as an RGB *tint* on the ring (warm
 // amber below, cool blue above), shown only while the ring itself is off.
-// Ring: brightness (0 = off; perceptual, 100 % = RING_MAX_BRI, a thermal cap), hue, saturation
+// Ring: brightness (0 = off; perceptual, 100 % = full drive), hue, saturation
 // and a gentle effect (solid, breathe, cycle, candle, firefly) at speed 1..5. Effects are
 // rendered in the 200 Hz output task, so every frame still passes through power::limit()
 // (white first, the ring gets what's left).
@@ -36,7 +36,7 @@ enum class Effect : uint8_t { Solid = 0, Breathe, Cycle, Candle, Firefly, Count 
 
 struct Ring {
   bool on = false;
-  uint8_t bri = 0;         // 0..100 (100 = RING_MAX_BRI perceptual); 0 = off. `on` mirrors bri > 0
+  uint8_t bri = 0;         // 0..100, perceptual; 0 = off. `on` mirrors bri > 0
   uint16_t hue = 75;       // 0..360
   uint8_t sat = 80;        // 0..100
   Effect effect = Effect::Solid;

@@ -41,9 +41,9 @@ struct Info {
   uint8_t ntpReach[3] = {};    // their RFC 5905 reachability registers (0 = never answered)
 };
 
-// Loads the NVS cache and applies its time zone. Starts NTP and the geolocation task if
-// `online` (Wi-Fi configured).
-void begin(bool online);
+// Loads the NVS cache and applies its time zone, and starts the task that runs NTP and the
+// geolocation whenever Wi-Fi is up.
+void begin();
 Info info();
 Settings settings();
 // Validates and saves. On error returns false with a message.

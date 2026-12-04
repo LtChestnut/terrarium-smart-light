@@ -12,7 +12,7 @@ The design is in [docs/plan.md](../docs/plan.md).
 ## Setup
 
 1. Copy `include/secrets.example.h` to `include/secrets.h` (git-ignored) and fill in:
-   - **Wi-Fi:** 2.4 GHz only.
+   - **Wi-Fi** (optional): 2.4 GHz only. Without it (or if the network isn't reachable) the light opens a setup access point for choosing a network from the portal; see [Setup access point](#setup-access-point-first-setup-without-reflashing).
    - **Tapo email and password:** the **same account the knob uses**. Both ends derive the KLAP auth hash from these credentials, so if they differ the knob's handshake fails. Nothing is sent to TP-Link.
    - Optionally a fixed IP (`LIGHT_IP` etc.).
 2. Give the light a stable address: either set `LIGHT_IP`, or add a DHCP reservation on the router. The boot log prints the IP and MAC.
@@ -47,7 +47,7 @@ Other behaviour:
   - The budget comes from the USB-C CC advertisement (plan section 3).
   - White is served first; the ring gets what's left.
   - With nothing on the power USB-C (J1), the LEDs stay off. Set `POWER_OVERRIDE_MA` for chargers that under-advertise, such as USB-A adapters.
-- **Thermal:** NTC derating from 55 °C (to 25 % at 70 °C), shutdown at 75 °C until the board cools to 60 °C, and half power if the thermistor reads open or short. These come from the bring-up thermal test ([docs/bringup.md](../docs/bringup.md), session 3): the pixels, X5R caps, J1 and the ESP32-C6 are rated 85 °C and run ~10 K above the NTC. The portal shows the limits against the live board temperature. The L530 `overheated` flag reports the shutdown.
+- **Thermal:** the white and the ring run at full output up to 70 °C at the NTC, dim linearly to zero at 80 °C, then stay off until the board cools to 70 °C. Half power if the thermistor reads open or short. The pixels, X5R caps, J1 and the ESP32-C6 are rated 85 °C, and the hottest parts are assumed to run ~10 K above the NTC ([docs/bringup.md](../docs/bringup.md), session 3), so they can pass their rating while the light is dimming. The portal shows the limits against the live board temperature. The L530 `overheated` flag reports the shutdown.
 - `get_device_info` carries an extra `terrarium` object (see [Tapo extension for the knob](#tapo-extension-for-the-knob)). Tapo clients ignore unknown keys.
 - Supported methods: `get_device_info`, `set_device_info`, `set_terrarium_mode`, `component_nego`, `get_device_usage` (zeros), and python-kasa's `multipleRequest`. Anything else returns error −1010 (unknown method).
 - A status line is printed to serial every 30 s.
@@ -69,7 +69,7 @@ The light owns its mode (persisted in NVS; first boot is Auto). Every client fol
 - In Auto, clients see the scheduled output: `device_on` = scheduled level > 0, `brightness` = the scheduled level (when > 0), `color_temp` = the scheduled CCT.
 - Mode changes fade at the normal fade rate (`FADE_MS`).
 - **The ring is its own channel** (brightness, where 0 = off; colour, effect, speed; `on` maps to 0 / the last level). **Colour temperature owns it** while away from 3000 K (the tint); a direct ring change from any client sets the colour temperature back to 3000 K (and leaves Auto if the schedule's CCT was showing), so the newest action wins. Switching Manual ↔ Auto and white on/off/brightness never change it; only Off darkens it. If the active schedule has ring points, Auto drives the ring too and a manual ring change switches to Manual; without ring points (all the presets) ring changes leave the mode alone. `device_on` reads true while either channel is lit.
-- **Ring effects:** `solid`; `breathe` (slow pulse); `cycle` (hue drifts from the selected colour, keeping its saturation); `candle` (flickers in the selected colour, reddening slightly as it dips); `firefly` (pixels glow up and fade at random). Speeds 1–5. The ring's 100 % is `RING_MAX_BRI` (60 % perceptual) to limit heat.
+- **Ring effects:** `solid`; `breathe` (slow pulse); `cycle` (hue drifts from the selected colour, keeping its saturation); `candle` (flickers in the selected colour, reddening slightly as it dips); `firefly` (pixels glow up and fade at random). Speeds 1–5. The ring's 100 % is full drive; it dims with the white when the board is hot.
 
 ## Clock, location and sunrise/sunset
 
@@ -84,18 +84,19 @@ Up to 12 points. Each point has:
 
 - an **anchor**: `clock` (minutes = time of day, 0–1439) or `sunrise` / `sunset` (minutes = signed offset, −720 to 720);
 - a **brightness** 0–100 % (0 = off);
-- a **colour temperature** 2500–6500 K (3000 K = the native white, no tint; other values add the RGB tint described above).
+- a **colour temperature** 2500–6500 K (3000 K = the native white, no tint; other values add the RGB tint described above);
+- **days** (optional): `all` (default), `sun-thu` or `fri-sat`, by local calendar day. Without a valid clock the light assumes a Sunday–Thursday day.
 
-Each day the points are resolved to local minutes, sorted, and interpolated linearly in perceptual brightness between neighbours, wrapping around midnight. A 1 Hz task (`schedule.cpp`) applies the result in Auto. The program is stored in NVS as a versioned blob.
+The points are resolved to local minutes on the days they apply to, and interpolated linearly in perceptual brightness between neighbours, wrapping around midnight. A 1 Hz task (`schedule.cpp`) applies the result in Auto. The program is stored in NVS as a versioned blob.
 
-Presets (the first is the default). They come from [docs/research/light-profile.md](../docs/research/light-profile.md) and all peak at ≤ 60 %, the no-heatsink thermal ceiling. Evenings run at 15 % from 21:00 and switch off at 22:30 (the user's bedtime):
+Presets (the first is the default). They come from [docs/research/light-profile.md](../docs/research/light-profile.md) and all peak at ≤ 60 %, the no-heatsink thermal ceiling. Evenings run at 15 % from 21:00 and switch off at 22:15 on Sunday–Thursday and 23:30 on Friday and Saturday (the user's bedtimes):
 
 | Id | Name | Points |
 |---|---|---|
-| `mixed` | Mixed ferns and mosses | 08:00 0 % → 09:00 60 % → 20:30 60 % → 21:00 15 % → 22:30 15 % → 22:31 0 % |
+| `mixed` | Mixed ferns and mosses | 08:00 0 % → 09:00 60 % → 20:30 60 % → 21:00 15 % → 22:15 15 % → 22:16 0 % (Sun–Thu); 23:30 15 % → 23:31 0 % (Fri, Sat) |
 | `shade` | Shade: filmy ferns and mosses | as `mixed`, peak 45 % |
 | `longday` | Long day: hungrier ferns | as `mixed`, but starting 07:00 0 % → 08:00 60 % |
-| `seasonal` | Seasonal | sunrise +30 min 0 % → sunrise +90 60 % → sunset −90 60 % → sunset −30 15 % → 22:30 15 % → 22:31 0 % |
+| `seasonal` | Seasonal | sunrise +30 min 0 % → sunrise +90 60 % → sunset −90 60 % → sunset −30 15 % → 22:15 15 % → 22:16 0 % (Sun–Thu); 23:30 15 % → 23:31 0 % (Fri, Sat) |
 
 The white driver's lowest non-zero drive is `WHITE_MIN_DUTY` (0.5 % duty at 2 kHz; see `src/white.*` in the code map). Below about 0.7 % duty the light barely changes (the driver's output capacitor sets a floor that the PWM frequency doesn't move), so 1 % starts near that floor. Ramps are smooth above it.
 
@@ -106,23 +107,32 @@ The white driver's lowest non-zero drive is `WHITE_MIN_DUTY` (0.5 % duty at 2 kH
 - Header: name, local time, whether the light is reachable.
 - Off / Manual / Auto control, with a line saying what the light is doing ("Following schedule: 64 %, rising to 70 % at 08:12").
 - **White** brightness slider, then **colour temperature** (2500–6500 K) and a **Default colour temperature** button, then the **Ring** panel (brightness, 0 = off; colour, effect, speed). The same controls as the knob.
+  - When the thermal limit is active, both brightness sliders show it: the thumb stays at the setting, the fill stops at the level really shown, the range above the ceiling is hatched, and the value reads e.g. "set 100 %, thermally limited to 88 %". The line under the mode buttons says so too. The ceiling is on the sliders' perceptual scale: 76 % of full output is 88 %.
   - A colour temperature away from 3000 K is shown as an amber/blue tint on the ring, so it takes the ring over: the Ring panel is greyed out with a note until Default colour temperature hands it back (the ring's own settings are kept).
   - Each slider shows what its channel is actually doing (0 = off). Touching one in Auto takes over from the current output, with no jump, switches to Manual and says so inline.
   - Status polls are ignored for a control until 2 s after the last input, polls started before a write are dropped, and writes are throttled (one in flight, latest value wins).
 - A 24 h plot of the schedule: night shaded, sunrise/sunset and "now" marked, points shown. The point editor (with optional ring columns) re-plots as you edit, using the same interpolation as the light. Presets, save and revert.
-- Status: board temperature, the thermal limits drawn on a 20–90 °C scale (derating band, shutdown, the parts' 85 °C rating) with the live temperature marked, the derating factor, power source and budget, LED current estimate, limited flag, Wi-Fi, IP, MAC, MQTT, firmware, uptime, memory, location and time zone.
+- Status: board temperature, the thermal limits drawn on a 20–90 °C scale (derating band, shutdown, the parts' 85 °C rating) with the live temperature marked, a board-temperature graph of the last hour (since boot until then; kept in RAM, so it starts again after a reboot), power source and budget, LED current estimate, limited flag, Wi-Fi, IP, MAC, MQTT, firmware, uptime, memory, location and time zone.
 - Settings: name, location (from IP or manual), time zone, MQTT.
-- **Wi-Fi:** pick from a scan or type an SSID. The light tests the new network and goes back to the old one if it fails (below).
+- **Wi-Fi:** pick from a scan or type an SSID. The light tests the new network and goes back to the old one if it fails (below). Over the setup access point, a banner leads here.
 - **Firmware:** upload a `.bin` with a progress bar (OTA, below).
 
 It polls `/api/status` every 2 s (paused during a firmware upload).
 
 ## Wi-Fi changes and fallback
 
-- Credentials live in NVS ("saved" and "previous"), with `secrets.h` as the built-in fallback. Passwords are write-only in the API.
-- `POST /api/wifi` keeps the current network as "previous" and tries the new one for up to `WIFI_TEST_S`. On success it's saved; on failure (wrong password, not found, no IP) the light reconnects to the previous network and reports the failure in `GET /api/wifi` (`test.state`, `test.message`).
-- At boot it tries saved, then previous, then built-in, moving on after 2 minutes offline, so a router change can't strand it.
+- Credentials live in NVS ("saved" and "previous"), with `secrets.h` as the built-in fallback (optional). Passwords are write-only in the API.
+- `POST /api/wifi` keeps the current network as "previous" and tries the new one for up to `WIFI_TEST_S`. On success it's saved; on failure (wrong password, not found, no IP) the light reconnects to the previous network (or stays on its setup access point) and reports the failure in `GET /api/wifi` (`test.state`, `test.message`).
 - If the new network is a different LAN, the light gets a new address: look for `terrarium-light` in the router's client list.
+
+### Setup access point (first setup without reflashing)
+
+- If the light has no credentials, or isn't online within `WIFI_AP_AFTER_S` (30 s, at boot or after losing the network), it also hosts its own network: **`Terrarium-Light-XXXX`** (the last four hex digits of its MAC, also in the boot log), password **`terrarium`** (`WIFI_AP_SSID_PREFIX`, `WIFI_AP_PASSWORD`; override with `-D` build flags).
+- Join it from a phone or laptop. A wildcard DNS server sends every name to the light, so most phones open the portal by themselves as a "sign in to network" page; otherwise browse to `http://192.168.71.1/` (`WIFI_AP_IP`; not the ESP32 default 192.168.4.1, which clashes with home networks on 192.168.4.x). A banner at the top leads to the Wi-Fi section, which lists nearby networks.
+- Pick your network and enter the password. The light tests it as above. On success it shows the light's new address, keeps the setup network up for `WIFI_AP_LINGER_S` (2 min) so you can read it, then closes it. Reconnect your device to your own Wi-Fi and open that address. On failure the setup network stays up; try again.
+- While the setup network is up and **nobody is connected to it**, the light tries its stored networks in turn every `WIFI_AP_RETRY_S` (60 s, for up to `WIFI_TEST_S` each), so after a power cut it rejoins the router once that has booted, and the setup network closes. It doesn't try while a device is connected, because connecting scans every channel and disturbs the setup network.
+- The whole portal and API work over the setup network, so the light can also be used without a router. MQTT, NTP and geolocation wait for a real network. Without NTP, Auto falls back to the free-running clock (see "Clock, location and sunrise/sunset"). A freshly OTA-updated image that only ever sees the setup network rolls back after 5 min, as it would offline.
+- The setup network is open to anyone who knows the default password while it's up, and the portal has no login. Change `WIFI_AP_PASSWORD` if that matters.
 
 ## Firmware updates (OTA)
 
@@ -144,11 +154,12 @@ Plain JSON on port 80, served by ESP-IDF's `esp_http_server` together with KLAP 
 
 | Method and path | Body | Reply |
 |---|---|---|
-| `GET /api/status` | | Everything: `mode`; `light` (what clients see) and `manual` (`on, brightness, hue, saturation, ct`); `scheduled` (`valid, brightness, ct`); `power` (`source, cc_mv, budget_ma, led_ma, limited`); `thermal` (`board_c, factor, ntc_fault, overtemp`, and the limits `derate_start_c, derate_end_c, derate_min, shutdown_c, release_c, parts_max_c`); `clock` (`time_valid, free_running, local, epoch, utc_offset_min, minute, tz, posix, tz_source, sunrise, sunset, noon, polar`); `location` (`have`, `source` auto/cache/manual/none, `lat, lon, city, country, ip_tz, fetched_at, fetching, error`); `schedule` (`active, brightness, ct, seg_from, seg_to, next_min, next_bri, next_ct, next_at, preset, curve[48]`); `network` (`online, ssid, rssi, ip, mac, hostname`); `mqtt` (`enabled, connected, state, base_topic`); `name, fw, chip, uptime_s, heap_free, heap_min`; `limits` |
+| `GET /api/status` | | Everything: `mode`; `light` (what clients see) and `manual` (`on, brightness, hue, saturation, ct`); `scheduled` (`valid, brightness, ct`); `power` (`source, cc_mv, budget_ma, led_ma, limited`); `thermal` (`board_c, factor` (linear), `max_pct` (the same on the perceptual brightness scale), `ntc_fault, overtemp`, and the limits `derate_start_c, shutdown_c, release_c, parts_max_c`); `clock` (`time_valid, free_running, local, epoch, utc_offset_min, minute, tz, posix, tz_source, sunrise, sunset, noon, polar`); `location` (`have`, `source` auto/cache/manual/none, `lat, lon, city, country, ip_tz, fetched_at, fetching, error`); `schedule` (`active, brightness, ct, seg_from, seg_to, next_min, next_bri, next_ct, next_at, preset, curve[48]`); `network` (`online, ssid, rssi, ip, mac, hostname, source, test, ap: {active, ssid, ip, clients}`); `mqtt` (`enabled, connected, state, base_topic`); `name, fw, chip, uptime_s, heap_free, heap_min`; `limits` |
+| `GET /api/temps` | | Board temperature history: `{interval_s, age_s, c[]}`, oldest first, up to an hour at 15 s; `age_s` is the newest sample's age, `null` = sensor fault |
 | `POST /api/mode` | `{"mode": "off" / "manual" / "auto"}` | `{mode, light}` |
 | `POST /api/light` | any of `on`, `brightness` 0–100, `ct` 2500–6500 (the white; 3000 = native, no tint) | `{mode, light}` (`light.tint` = the CCT owns the ring). A manual change, so the mode rules apply. `brightness` 0 or `on:false` turns the white off (Off only if the ring is off too) |
 | `POST /api/ring` | any of `on`, `bri` 0–100, `hue` 0–360, `sat` 0–100, `effect` (`solid`/`breathe`/`cycle`/`candle`/`firefly`), `speed` 1–5 | `{mode, light}` (the ring is `light.ring`). `bri` > 0 or a colour/effect implies `on` |
-| `GET /api/wifi` | | `{online, ssid, rssi, ip, hostname, source, saved_ssid, previous_ssid, built_in, test: {state, ssid, message, ago_s}}` |
+| `GET /api/wifi` | | `{online, ssid, rssi, ip, hostname, source, saved_ssid, previous_ssid, built_in, test: {state, ssid, message, ago_s, timeout_s}, ap: {active, ssid, ip, clients}}` |
 | `POST /api/wifi` | `{ssid, password}` | `{ok, timeout_s}`; the light then tests the network and falls back on failure |
 | `GET /api/wifi/scan` | | `{scanning, networks: [{ssid, rssi, secure, channel}]}` (call again while `scanning`) |
 | `GET /api/ota` | | `{enabled, busy, fw, built, git, idf, running: {label, size, state}, next: {label, size, state, fw}, verify_s, rolled_back}` |
@@ -228,7 +239,7 @@ plus the ring:
 | `src/white.*` | LEDC PWM on the LGS63032EP EN pin: 20 kHz / 10-bit normally, 2 kHz / 14-bit below 1.5 % duty (back above 2.5 %); the driver ignores EN pulses under 400 ns (0.8 % at 20 kHz). 1 kHz whined audibly and dimmed no further, so 2 kHz it is. `/api/status` → `white_pwm` shows the live frequency and duty |
 | `src/ota.*` | OTA: portal upload, espota, firmware tag, rollback validation |
 | `src/rgb.*` | RMT WS2812B driver |
-| `src/net.*` | Wi-Fi station: saved/previous/built-in credentials, test-and-fall-back, scan |
+| `src/net.*` | Wi-Fi station: saved/previous/built-in credentials, test-and-fall-back, scan; setup access point + captive DNS |
 | `src/klap.*` | KLAP v2 crypto, device side (derivation as in the knob's client / python-kasa) |
 | `src/tapo_server.*` | KLAP handlers on the shared HTTP server: handshake1/2, a 4-session table, seq replay check, 403 → client re-handshakes |
 | `src/tapo_device.*` | The JSON methods |
@@ -249,6 +260,7 @@ plus the ring:
 - MQTT discovery in Home Assistant (no broker yet).
 - The portal by eye on a phone and a desktop browser; the ring effects by eye.
 - A successful Wi-Fi switch to a different network (the fallback path is tested).
+- The setup access point on phones: the captive "sign in" pop-up on Android and iOS. Tested from a Windows laptop on 2026-12-04 (test build with `-DNET_TEST_FAKE_CREDS`): the access point opened ~30 s after boot, DNS and the generate_204 / hotspot-detect / connecttest probes were redirected to the portal, the scan listed the home network, a wrong password failed with the access point kept up, the right one joined and was saved, and the access point closed 2 min later. Still untested: the background retry rejoining the router after a power cut.
 - The 2 kHz deep-dim range: no audible whine at the lowest levels (1 kHz whined).
 - `pio test` on the new platform, and the S3 env (not built on 53.03.13).
 - Pixel colour balance; temporal dithering for the low end is still not implemented.

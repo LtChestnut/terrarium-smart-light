@@ -11,6 +11,7 @@ An ESP32-based smart grow light for terrariums: a compact 56 mm round board with
 - A separate USB-C power port (5 V, works with any 2–3 A USB-C charger). The firmware reads the charger's advertised current and limits brightness to match
 - 4-layer PCB with every component on one side (the back sits flat on a heatsink). JLCPCB Economic assembly places all LCSC parts; only the XIAO is hand-soldered
 - Day/night schedule with sunrise and sunset ramps, a web UI, OTA updates, and Home Assistant via MQTT
+- Wi-Fi setup without reflashing: if the light can't reach a network within 30 s, it opens its own setup network (`Terrarium-Light-XXXX`, password `terrarium`) with a captive portal for choosing your Wi-Fi. See [firmware/README.md](firmware/README.md#setup-access-point-first-setup-without-reflashing)
 
 ## Repository layout
 | Folder | Contents |

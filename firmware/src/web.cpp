@@ -94,6 +94,13 @@ void lightJson(const light::State &st, JsonObject o) {
 
 float round1(float v) { return roundf(v * 10.0f) / 10.0f; }
 
+void apJson(const net::Status &ns, JsonObject o) {
+  o["active"] = ns.apActive;
+  o["ssid"] = static_cast<const char *>(ns.apSsid);
+  o["ip"] = WiFi.softAPIP().toString();
+  o["clients"] = ns.apClients;
+}
+
 const char *polarName(solar::Polar p) {
   return p == solar::Polar::Day ? "day" : p == solar::Polar::Night ? "night" : "none";
 }
@@ -147,11 +154,11 @@ esp_err_t getStatus(httpd_req_t *req) {
   JsonObject th = d["thermal"].to<JsonObject>();
   th["board_c"] = round1(ps.boardC);
   th["factor"] = roundf(ps.thermalFactor * 100) / 100;
+  // The same limit on the (perceptual) brightness sliders' scale: what a 100 % setting reaches.
+  th["max_pct"] = static_cast<int>(100.0f * powf(ps.thermalFactor, 1.0f / GAMMA) + 0.5f);
   th["ntc_fault"] = ps.ntcFault;
   th["overtemp"] = ps.overTemp;
   th["derate_start_c"] = DERATE_START_C;  // the firmware's own limits (config.h), for the portal
-  th["derate_end_c"] = DERATE_END_C;
-  th["derate_min"] = DERATE_MIN_FACTOR;
   th["shutdown_c"] = SHUTDOWN_C;
   th["release_c"] = SHUTDOWN_RELEASE_C;
   th["parts_max_c"] = THERMAL_PARTS_MAX_C;
@@ -227,6 +234,7 @@ esp_err_t getStatus(httpd_req_t *req) {
   const net::Status ns = net::status();
   nw["source"] = ns.source;
   nw["test"] = net::testName(ns.test);
+  apJson(ns, nw["ap"].to<JsonObject>());
 
   JsonObject mq = d["mqtt"].to<JsonObject>();
   mq["enabled"] = ms.enabled;
@@ -240,9 +248,25 @@ esp_err_t getStatus(httpd_req_t *req) {
   lim["native_k"] = WHITE_NATIVE_K;
   lim["min_duty"] = WHITE_MIN_DUTY;
   lim["max_points"] = SCHEDULE_MAX_POINTS;
-  lim["ring_max_bri"] = RING_MAX_BRI;
   JsonArray fx = lim["effects"].to<JsonArray>();
   for (uint8_t i = 0; i < uint8_t(light::Effect::Count); ++i) fx.add(light::effectName(light::Effect(i)));
+  return sendJson(req, d);
+}
+
+// ---- GET /api/temps: the last hour of board temperature ---------------------------------------
+
+esp_err_t getTemps(httpd_req_t *req) {
+  static int16_t log[TEMP_LOG_N];  // static: the server has one task, and this spares its stack
+  uint32_t ageMs = 0;
+  const int n = power::tempHistory(log, ageMs);
+  JsonDocument d;
+  d["interval_s"] = TEMP_LOG_S;
+  d["age_s"] = ageMs / 1000;
+  JsonArray c = d["c"].to<JsonArray>();
+  for (int i = 0; i < n; ++i) {
+    if (log[i] == power::kTempNone) c.add(nullptr);
+    else c.add(round1(log[i] / 10.0f));
+  }
   return sendJson(req, d);
 }
 
@@ -374,6 +398,7 @@ esp_err_t getWifi(httpd_req_t *req) {
   t["message"] = static_cast<const char *>(ns.testMessage);
   t["ago_s"] = ns.testAgoS;
   t["timeout_s"] = WIFI_TEST_S;
+  apJson(ns, d["ap"].to<JsonObject>());
   return sendJson(req, d);
 }
 
@@ -562,7 +587,29 @@ esp_err_t postGeolocate(httpd_req_t *req) {
   return sendJson(req, d, "202 Accepted");
 }
 
-esp_err_t notFound(httpd_req_t *req, httpd_err_code_t) { return sendError(req, HTTPD_404, "not found"); }
+// While the setup access point is up, every name resolves to it (net's DNS server), so phones'
+// connectivity checks (generate_204, hotspot-detect.html, ...) land here: send them to the portal,
+// which makes the phone offer it as a "sign in to network" page.
+bool captive(httpd_req_t *req) {
+  if (!net::apActive()) return false;
+  char host[64] = {};
+  if (httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host)) != ESP_OK) return false;
+  if (char *colon = strchr(host, ':')) *colon = '\0';
+  const String apIp = WiFi.softAPIP().toString(), staIp = WiFi.localIP().toString();
+  return strcasecmp(host, apIp.c_str()) && strcasecmp(host, staIp.c_str()) && strcasecmp(host, DEVICE_HOSTNAME) &&
+         strcasecmp(host, DEVICE_HOSTNAME ".local");
+}
+
+esp_err_t notFound(httpd_req_t *req, httpd_err_code_t) {
+  if (captive(req)) {
+    const std::string to = "http://" + std::string(WiFi.softAPIP().toString().c_str()) + "/";
+    httpd_resp_set_status(req, "302 Found");
+    httpd_resp_set_hdr(req, "Location", to.c_str());
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, nullptr, 0);
+  }
+  return sendError(req, HTTPD_404, "not found");
+}
 
 }  // namespace
 
@@ -583,6 +630,7 @@ void begin() {
   static const httpd_uri_t kUris[] = {
       {"/", HTTP_GET, portal, nullptr},
       {"/api/status", HTTP_GET, getStatus, nullptr},
+      {"/api/temps", HTTP_GET, getTemps, nullptr},
       {"/api/mode", HTTP_POST, postMode, nullptr},
       {"/api/light", HTTP_POST, postLight, nullptr},
       {"/api/ring", HTTP_POST, postRing, nullptr},
